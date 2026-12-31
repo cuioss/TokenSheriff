@@ -46,8 +46,8 @@ run on Java 21. Use only Java 21 language and API there (`token-sheriff-validati
   `maven run` with `--env "QUARKUS_NATIVE_NATIVE_IMAGE_XMX=4g MAVEN_OPTS=-Xmx1g"` and `--no-parallel`: a build
   routed to the build server does not take the caller's environment.
 - An integration run that fails at the start of the stack writes a log per service to the log directory and
-  stops the containers it started; one that ran before it is kept, except the retry probe and, with the
-  multi-IDP profile, the application, which every start replaces. `KEEP_STACK_ON_FAILURE=true` keeps
+  stops the containers it started. It does not stop one that ran before; the last lines name one the start itself
+  replaced. `KEEP_STACK_ON_FAILURE=true` keeps
   them for a look, and they then block the next run of every checkout: stop them with
   `scripts/stop-integration-container.sh` of the integration-test module of that checkout before you go on.
 - A start that ends with "host port 1090 did not answer" and "the container of Keycloak is healthy" most likely

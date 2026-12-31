@@ -322,7 +322,7 @@ public final class JWTValidationLogMessages {
         public static final LogRecord CLAIM_SUB_OPTIONAL_WARNING = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(131)
-                .template("IssuerConfig for issuer '%s' has claimSubOptional=true. This is not conform to RFC 9068 for ACCESS_TOKEN or to OpenID Connect Core for ID_TOKEN, which require the 'sub' claim; RFC 7519 leaves it optional. Use this setting only when necessary and ensure appropriate alternative validation mechanisms.")
+                .template("IssuerConfig for issuer '%s' has claimSubOptional=true. This is not conform to RFC 7519 which requires the 'sub' claim for ACCESS_TOKEN and ID_TOKEN types. Use this setting only when necessary and ensure appropriate alternative validation mechanisms.")
                 .build();
 
         public static final LogRecord BACKGROUND_REFRESH_NO_HANDLER = LogRecordModel.builder()

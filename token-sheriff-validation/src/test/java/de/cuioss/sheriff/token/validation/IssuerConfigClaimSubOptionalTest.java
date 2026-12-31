@@ -86,7 +86,7 @@ class IssuerConfigClaimSubOptionalTest {
                 .build();
 
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "claimSubOptional=true");
-        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "not conform to RFC 9068");
+        LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, "not conform to RFC 7519");
     }
 
     @Test

@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.File;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,8 +76,9 @@ class StackStartFailureTest {
      * Lists the image of the application. Answers the question of the script for the containers of this
      * module from the files {@code running-before} and {@code existing-before} (with {@code -a}) and, once
      * {@code up} was called, {@code services-after}, each a list of services; the lines of
-     * {@code foreign-containers} are added as they are, and the question fails while the file
-     * {@code listing-fails} is there. The question for the owners of the running stack is answered from
+     * {@code foreign-containers} are added as they are, those of {@code revived-containers} as containers that
+     * were stopped and run since {@code up}. The question fails while the file {@code listing-fails} is there,
+     * and before {@code up} while {@code listing-before-fails} is. The question for the owners of the running stack is answered from
      * {@code owners}, {@code inspect} from {@code state-<id>} and {@code logs} from {@code log-<id>}. The id
      * of the container of a service is {@code id-<service>}.
      */
@@ -92,6 +94,7 @@ class StackStartFailureTest {
                 ps)
                     if [[ "$*" == *"{{.ID}}"* ]]; then
                         [[ -e "$here/listing-fails" ]] && exit 1
+                        [[ -e "$here/listing-before-fails" ]] && ! grep -q " up " "$here/calls-before" && exit 1
                         containers="$here/running-before"
                         [[ "$*" == *" -a "* ]] && containers="$here/existing-before"
                         grep -q " up " "$here/calls-before" && containers="$here/services-after"
@@ -99,6 +102,9 @@ class StackStartFailureTest {
                             [[ -n "$service" ]] && echo "id-$service $service $(cat "$here/own-dir")"
                         done < "$containers"
                         cat "$here/foreign-containers"
+                        if [[ "$*" == *" -a "* ]] || grep -q " up " "$here/calls-before"; then
+                            cat "$here/revived-containers"
+                        fi
                     elif [[ "$*" == *"com.docker.compose.project="* ]]; then
                         cat "$here/owners"
                     fi
@@ -127,9 +133,15 @@ class StackStartFailureTest {
             grep -Fxq "${!#}" "$here/answering"
             """;
 
-    /** The waits of the script poll once a second: the tests do not wait for them. */
+    /**
+     * The waits of the script poll once a second: the tests do not wait for them. Sends the signal in the file
+     * {@code signal} to the script, and holds the script while the file {@code hold} is there.
+     */
     private static final String SLEEP = """
             #!/bin/bash
+            here="$(cd "$(dirname "$0")" && pwd)"
+            [[ -e "$here/signal" ]] && kill -s "$(cat "$here/signal")" "$PPID"
+            while [[ -e "$here/hold" ]]; do /bin/sleep 0.05; done
             exit 0
             """;
 
@@ -152,6 +164,7 @@ class StackStartFailureTest {
         write("running-before", "");
         write("existing-before", "");
         write("foreign-containers", "");
+        write("revived-containers", "");
         write("own-dir", MODULE.toString());
         write(SERVICES_AFTER, KEYCLOAK + "\n" + APPLICATION);
     }
@@ -355,6 +368,75 @@ class StackStartFailureTest {
     }
 
     @Test
+    @DisplayName("Should stop again a container of another checkout that the start brought back to life")
+    void shouldStopARevivedContainerOfAnotherCheckout() throws Exception {
+        write("revived-containers", "id-revived zitadel /work/other-worktree/token-sheriff-quarkus-integration-tests");
+        write(STATE + KEYCLOAK, STARTING);
+
+        Run run = start(Map.of());
+
+        assertAll("a failed start that started a stopped container of another checkout",
+                () -> assertEquals(1, run.exitCode(), run.output()),
+                () -> assertTrue(calls().contains(STOP + "id-revived\n"), calls()),
+                () -> assertTrue(calls().contains(REMOVE + ID + KEYCLOAK + " " + ID + APPLICATION + "\n"), calls()));
+    }
+
+    @ParameterizedTest(name = "SIG{0}: exit code {1}")
+    @CsvSource({"TERM, 143", "HUP, 129"})
+    @DisplayName("Should remove what it started when a signal ends it")
+    void shouldCleanUpAfterASignal(String signal, int exitCode) throws Exception {
+        write("signal", signal);
+        write(STATE + KEYCLOAK, STARTING);
+
+        Run run = start(Map.of());
+
+        assertAll("a start that a signal ends",
+                () -> assertEquals(exitCode, run.exitCode(), run.output()),
+                () -> assertTrue(calls().contains(REMOVE + ID + KEYCLOAK + " " + ID + APPLICATION + "\n"), calls()));
+    }
+
+    @Test
+    @DisplayName("Should remove what it started when nobody reads its output any more")
+    void shouldCleanUpWithAClosedOutput() throws Exception {
+        write("hold", "yes");
+        write(STATE + KEYCLOAK, STARTING);
+
+        Process process = builder(Map.of()).start();
+        try {
+            BufferedReader output = process.inputReader();
+            String line = output.readLine();
+            while (line != null && !line.startsWith("Waiting for Keycloak to be ready")) {
+                line = output.readLine();
+            }
+            output.close();
+            Files.delete(bin.resolve("hold"));
+            assertTrue(process.waitFor(Duration.ofSeconds(30)), () -> START + " must end");
+        } finally {
+            process.destroyForcibly();
+        }
+
+        assertAll("a start whose reader is gone",
+                () -> assertNotEquals(0, process.exitValue()),
+                () -> assertTrue(calls().contains(REMOVE + ID + KEYCLOAK + " " + ID + APPLICATION + "\n"), calls()));
+    }
+
+    @Test
+    @DisplayName("Should write the logs, and stop nothing, when docker only answers after the start")
+    void shouldWriteTheLogsWithoutTheListBefore() throws Exception {
+        write("listing-before-fails", "yes");
+        write(STATE + KEYCLOAK, STARTING);
+        write(LOG + KEYCLOAK, "Keycloak log line");
+
+        Run run = start(Map.of());
+
+        assertAll("a failed start that does not know what ran before",
+                () -> assertEquals(1, run.exitCode(), run.output()),
+                () -> assertEquals("Keycloak log line", logOf(KEYCLOAK)),
+                () -> assertTrue(run.output().contains("nothing is stopped."), run.output()),
+                () -> assertNothingStopped());
+    }
+
+    @Test
     @DisplayName("Should stop nothing when docker does not say which containers ran before")
     void shouldStopNothingWithoutTheListBefore() throws Exception {
         write("listing-fails", "yes");
@@ -427,7 +509,7 @@ class StackStartFailureTest {
         return Files.readString(files.getFirst()).strip();
     }
 
-    private Run start(Map<String, String> environment) throws IOException, InterruptedException {
+    private ProcessBuilder builder(Map<String, String> environment) {
         ProcessBuilder builder = new ProcessBuilder(MODULE.resolve("scripts").resolve(START).toString());
         builder.environment().merge("PATH", bin.toString(), (path, first) -> first + File.pathSeparator + path);
         builder.environment().keySet().removeAll(List.of("COMPOSE_PROJECT_NAME", "COMPOSE_OVERRIDE",
@@ -435,8 +517,12 @@ class StackStartFailureTest {
         builder.environment().put("LOG_TARGET_DIR", logs.toString());
         builder.environment().put("KEYCLOAK_WAIT_SECONDS", "2");
         builder.environment().putAll(environment);
+        return builder.redirectErrorStream(true);
+    }
+
+    private Run start(Map<String, String> environment) throws IOException, InterruptedException {
         Path output = bin.resolve("output");
-        Process process = builder.redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        Process process = builder(environment).redirectOutput(output.toFile()).start();
         try {
             assertTrue(process.waitFor(Duration.ofSeconds(30)), () -> START + " must end");
         } finally {

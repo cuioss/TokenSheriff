@@ -23,7 +23,7 @@ Common issues and solutions when integrating the Token-Sheriff library with Keyc
 
 *Warning:* `TokenSheriff-109: Token is missing required claim: sub`
 
-*Cause:* Some Keycloak configurations or custom client scopes may exclude the `sub` claim from access tokens. While Keycloak includes `sub` by default, certain service account configurations or custom protocol mappers can remove it. The `sub` claim is mandatory for ACCESS_TOKEN types per RFC 9068 and for ID_TOKEN types per OpenID Connect Core; RFC 7519 leaves it optional.
+*Cause:* Some Keycloak configurations or custom client scopes may exclude the `sub` claim from access tokens. While Keycloak includes `sub` by default, certain service account configurations or custom protocol mappers can remove it. The `sub` claim is mandatory for ACCESS_TOKEN and ID_TOKEN types per RFC 7519.
 
 === Solution 1: Configure claimSubOptional (For Specific Edge Cases)
 
@@ -42,7 +42,7 @@ sheriff.token.issuers.keycloak.claim-sub-optional=true
 - Maintains RFC compliance warnings for awareness
 - Per-issuer configuration allows mixed environments
 
-*Warning:* This gives up the `sub` claim that RFC 9068 requires of a JWT access token and OpenID Connect Core of an ID token (RFC 7519 itself leaves it optional). The library will log a warning (`TokenSheriff-131`) when this setting is enabled.
+*Warning:* This relaxes RFC 7519 compliance. The library will log a warning (`TokenSheriff-131`) when this setting is enabled.
 
 === Solution 2: Add Subject Protocol Mapper
 

@@ -37,15 +37,15 @@ import java.util.stream.Collectors;
 public enum ClaimName {
     /**
      * The "iss" (issuer) claim identifies the principal that issued the JWT.
-     * RFC 7519 leaves it optional; RFC 9068 requires it of an ACCESS_TOKEN and OpenID Connect Core of an ID_TOKEN.
+     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.1">RFC 7519 - 4.1.1. "iss" (Issuer) Claim</a>
      */
-    ISSUER("iss", ClaimValueType.STRING, "The \"iss\" (issuer) claim identifies the principal that issued the JWT. Required by RFC 9068 for ACCESS_TOKEN and by OpenID Connect Core for ID_TOKEN types.", new IdentityMapper()),
+    ISSUER("iss", ClaimValueType.STRING, "The \"iss\" (issuer) claim identifies the principal that issued the JWT. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new IdentityMapper()),
 
     /**
      * The "sub" (subject) claim identifies the principal that is the subject of the JWT.
-     * RFC 7519 leaves it optional; RFC 9068 requires it of an ACCESS_TOKEN and OpenID Connect Core of an ID_TOKEN.
+     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
      * <p>
      * Mapped by {@link StrictStringMapper}: a present value must be a JSON string (RFC 7519 §4.1.2
      * defines it as a case-sensitive string), so a number, boolean, array or object is rejected
@@ -57,7 +57,7 @@ public enum ClaimName {
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.2">RFC 7519 - 4.1.2. "sub" (Subject) Claim</a>
      */
-    SUBJECT("sub", ClaimValueType.STRING, "The \"sub\" (subject) claim identifies the principal that is the subject of the JWT. Required by RFC 9068 for ACCESS_TOKEN and by OpenID Connect Core for ID_TOKEN types.", new StrictStringMapper()),
+    SUBJECT("sub", ClaimValueType.STRING, "The \"sub\" (subject) claim identifies the principal that is the subject of the JWT. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new StrictStringMapper()),
 
     /**
      * The "aud" (audience) claim identifies the recipients that the JWT is intended for.
@@ -71,11 +71,11 @@ public enum ClaimName {
     /**
      * The "exp" (expiration time) claim identifies the expiration time on or after which
      * the JWT MUST NOT be accepted for processing.
-     * RFC 7519 leaves it optional; RFC 9068 requires it of an ACCESS_TOKEN and OpenID Connect Core of an ID_TOKEN.
+     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.4">RFC 7519 - 4.1.4. "exp" (Expiration Time) Claim</a>
      */
-    EXPIRATION("exp", ClaimValueType.DATETIME, "The \"exp\" (expiration time) claim identifies the expiration time on or after which the JWT MUST NOT be accepted for processing. Required by RFC 9068 for ACCESS_TOKEN and by OpenID Connect Core for ID_TOKEN types.", new OffsetDateTimeMapper()),
+    EXPIRATION("exp", ClaimValueType.DATETIME, "The \"exp\" (expiration time) claim identifies the expiration time on or after which the JWT MUST NOT be accepted for processing. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new OffsetDateTimeMapper()),
 
     /**
      * The "nbf" (not before) claim identifies the time before which the JWT
@@ -88,11 +88,11 @@ public enum ClaimName {
 
     /**
      * The "iat" (issued at) claim identifies the time at which the JWT was issued.
-     * RFC 7519 leaves it optional; RFC 9068 requires it of an ACCESS_TOKEN and OpenID Connect Core of an ID_TOKEN.
+     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.6">RFC 7519 - 4.1.6. "iat" (Issued At) Claim</a>
      */
-    ISSUED_AT("iat", ClaimValueType.DATETIME, "The \"iat\" (issued at) claim identifies the time at which the JWT was issued. Required by RFC 9068 for ACCESS_TOKEN and by OpenID Connect Core for ID_TOKEN types.", new OffsetDateTimeMapper()),
+    ISSUED_AT("iat", ClaimValueType.DATETIME, "The \"iat\" (issued at) claim identifies the time at which the JWT was issued. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new OffsetDateTimeMapper()),
 
     /**
      * The "jti" (JWT ID) claim provides a unique identifier for the JWT.

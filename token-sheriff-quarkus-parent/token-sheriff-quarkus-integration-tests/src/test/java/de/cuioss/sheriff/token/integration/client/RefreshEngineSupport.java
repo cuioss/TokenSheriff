@@ -319,7 +319,7 @@ final class RefreshEngineSupport {
      * <p>
      * {@code audienceValidationDisabled(true)} because the realm's direct-access grant issues tokens
      * whose audience is the resource server, not the acquiring client; {@code claimSubOptional(false)}
-     * keeps the RFC 7519 subject requirement in force, so the validated token is genuinely subject
+     * keeps the subject requirement of RFC 9068 in force, so the validated token is genuinely subject
      * bound. {@code allowLoopbackEgress(true)} is required because the JWKS endpoint is reached over
      * the host loopback port mapping, which the default egress policy rejects.
      *

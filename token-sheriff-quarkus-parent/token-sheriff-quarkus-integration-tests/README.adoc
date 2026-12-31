@@ -693,11 +693,18 @@ takes up to two seconds, and a second passes between two attempts.
 After a failure that follows the first `docker compose up`, the script writes the log of every service
 to `app-logs-start-failure-<service>-<time>.txt` in the log directory and then stops the containers it
 started: it removes those it created and stops those that were there, stopped, before the call. It works on
-the ids of the containers of this checkout and never on the Compose project, which every checkout shares.
-A container that ran before the call is kept, with one exception: every start removes the retry probe and,
-with the multi-IDP profile, the application before it starts them anew, and the last lines then name them
-as removed. When Docker does not say which containers ran before the call, nothing is stopped. The same
-happens when the script is interrupted or ended by a signal. With
+the ids of the containers and never on the Compose project, which every checkout shares. A stopped
+container of another checkout is touched in one case: Compose starts one whose configuration is the same
+again, and the script then stops it again.
+
+The script does not stop a container that ran before the call. The start itself can replace one, and the
+last lines then name it as removed or replaced: Compose replaces a container whose image or configuration
+has changed, and a start with the `retry-probe` or the `multi-idp` profile removes the retry probe or the
+application before it starts it anew. When Docker does not say which containers ran before the call,
+nothing is stopped.
+
+The same happens when the script is interrupted, ended by a signal, or when nobody reads its output any
+more. With
 `KEEP_STACK_ON_FAILURE=true` the containers stay as they are, for a look at them, and hold the ports of
 every checkout until `./scripts/stop-integration-container.sh` has run.
 

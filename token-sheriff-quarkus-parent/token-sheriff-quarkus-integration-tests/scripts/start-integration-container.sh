@@ -252,37 +252,50 @@ if [[ "$PROBE_ENABLED" == "true" ]]; then
     HELD_BACK+=(--scale "${PROBE_SERVICE}=0")
 fi
 
-# Prints "<id> <service>" for every container of this module, one per line: the running ones, with
-# `-a` as `$1` the stopped ones too. Fails when docker does not answer, so that a caller does not take
-# "no answer" for "no container". The owner is compared as foreign_stack_owners compares it, by its
-# physical directory: the label holds the directory `docker compose up` was called from.
-module_containers() {
-    local listing id service owner own_dir
+# Prints "<id> <own|other> <service>" for every container of the Compose project, one per line: the running
+# ones, with `-a` as `$1` the stopped ones too. "own" are those of this module, "other" those of another
+# checkout. Fails when docker does not answer, so that a caller does not take "no answer" for "no
+# container". The owner is compared as foreign_stack_owners compares it, by its physical directory: the
+# label holds the directory `docker compose up` was called from.
+project_containers() {
+    local listing id service directory own_dir owner
     own_dir="$(physical_dir "$PROJECT_DIR")"
     # shellcheck disable=SC2086 # $1 is empty or the one flag -a
     listing="$(docker ps ${1:-} --no-trunc \
         --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-$(basename "$PROJECT_DIR")}" \
         --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.project.working_dir"}}' \
         2>/dev/null)" || return 1
-    while read -r id service owner; do
-        if [[ -n "$id" && "$(physical_dir "$owner")" == "$own_dir" ]]; then
-            echo "$id $service"
+    while read -r id service directory; do
+        [[ -z "$id" ]] && continue
+        owner="other"
+        if [[ "$(physical_dir "$directory")" == "$own_dir" ]]; then
+            owner="own"
         fi
+        echo "$id $owner $service"
     done <<< "$listing"
 }
 
-# Prints the id of the container of a compose service of this module, running or not, or nothing.
+# Prints the id of the container of a compose service, or nothing: that of this module, running or not,
+# else a running one of another checkout, which `up` has started again (see below).
 service_container() {
-    module_containers -a 2>/dev/null | awk -v service="$1" '$2 == service { print $1; exit }'
+    { project_containers -a | grep " own "; project_containers; } 2>/dev/null \
+        | awk -v service="$1" '$3 == service && !found { print $1; found = 1 }'
 }
 
-# The containers of this module before this start: those that ran, and all of them. A start that fails
-# stops what it started and nothing else. A container that ran before the call belongs to its caller and
-# goes on running; one that was there but stopped is stopped again; one of another checkout is never in
-# these lists. When docker does not answer here, the cleanup stops nothing.
+# Tells whether the list `$1` of project_containers holds the container `$2`.
+lists_container() {
+    grep -q -- "^$2 " <<< "$1"
+}
+
+# The containers before this start: those that ran, and all of them. A start that fails stops what it
+# started and nothing else. A container that ran before the call belongs to its caller and goes on
+# running; one that was there but stopped is stopped again. That holds for a stopped container of another
+# checkout too: Compose knows the project only, and starts such a container again when its configuration is
+# the same, as that of the identity providers is. When docker does not answer here, the cleanup stops
+# nothing.
 BEFORE_KNOWN="true"
-RUNNING_BEFORE="$(module_containers)" || BEFORE_KNOWN="false"
-EXISTING_BEFORE="$(module_containers -a)" || BEFORE_KNOWN="false"
+RUNNING_BEFORE="$(project_containers)" || BEFORE_KNOWN="false"
+EXISTING_BEFORE="$(project_containers -a)" || BEFORE_KNOWN="false"
 STACK_TOUCHED="false"
 
 # Runs when the script ends. After a failure that follows the first `up`, it writes the log of every
@@ -298,38 +311,48 @@ cleanup_failed_start() {
         return
     fi
     trap - EXIT
-    # A second signal must not end the cleanup half way
-    trap '' INT TERM
+    # Neither a second signal nor an output that nobody reads any more must end the cleanup half way
+    trap '' INT TERM HUP PIPE
     set +e
-    local stamp now id service log_file
+    local stamp now running id owner service log_file
     local created=() restarted=() started_services=() replaced=()
     stamp="$(date +"%Y-%m-%d_%H-%M-%S")"
     echo ""
     echo "The start failed (exit code ${status})."
-    if [[ "$BEFORE_KNOWN" != "true" ]] || ! now="$(module_containers -a)"; then
-        echo "docker did not say which containers ran before this start, or which there are now: nothing is stopped."
+    if ! now="$(project_containers -a)" || ! running="$(project_containers)"; then
+        echo "docker does not say which containers there are: no log is written and nothing is stopped."
         echo "Look at them with 'docker ps -a' and stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
         return
     fi
     echo "Logs of the services:"
-    while read -r id service; do
+    while read -r id owner service; do
         [[ -z "$id" ]] && continue
+        # Of another checkout only a container that this start brought back to life counts
+        if [[ "$owner" == "other" ]] && { ! lists_container "$running" "$id" \
+            || lists_container "$RUNNING_BEFORE" "$id" || ! lists_container "$EXISTING_BEFORE" "$id"; }; then
+            continue
+        fi
         # Starts with "app-logs-", so the CI upload glob target/app-logs-*.txt picks it up
         log_file="${LOG_TARGET_DIR}/app-logs-start-failure-${service}-${stamp}.txt"
         docker logs "$id" >"$log_file" 2>&1
         echo "  ${log_file}"
-        if grep -q -- "^${id} " <<< "$RUNNING_BEFORE"; then
+        if lists_container "$RUNNING_BEFORE" "$id"; then
             continue
         fi
         started_services+=("$service")
-        if grep -q -- "^${id} " <<< "$EXISTING_BEFORE"; then
+        if lists_container "$EXISTING_BEFORE" "$id"; then
             restarted+=("$id")
         else
             created+=("$id")
         fi
     done <<< "$now"
-    while read -r id service; do
-        if [[ -n "$id" ]] && ! grep -q -- "^${id} " <<< "$now"; then
+    if [[ "$BEFORE_KNOWN" != "true" ]]; then
+        echo "docker did not say which containers ran before this start: nothing is stopped."
+        echo "Look at them with 'docker ps -a' and stop the stack of this checkout with: ${SCRIPT_DIR}/stop-integration-container.sh"
+        return
+    fi
+    while read -r id owner service; do
+        if [[ -n "$id" ]] && ! lists_container "$now" "$id"; then
             replaced+=("$service")
         fi
     done <<< "$RUNNING_BEFORE"
@@ -360,9 +383,11 @@ cleanup_failed_start() {
 }
 trap cleanup_failed_start EXIT
 # A signal ends the script through `exit`, so that the cleanup above runs for an interrupted start too,
-# as one Maven ends at its timeout
+# as one Maven ends at its timeout. So does the write to an output whose reader is gone.
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 141' PIPE
 
 # Where the log of a service that did not start is found: the cleanup above removes the container
 LOGS_HINT="the files app-logs-start-failure-<service>-<time>.txt in ${LOG_TARGET_DIR}, written below"
