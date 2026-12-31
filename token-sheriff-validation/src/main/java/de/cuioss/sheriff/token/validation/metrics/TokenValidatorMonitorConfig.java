@@ -80,7 +80,7 @@ public class TokenValidatorMonitorConfig {
      * The number of recent measurements to keep in the rolling window for each
      * configured measurement type.
      * <p>
-     * Must be positive. Larger values provide more stable averages but consume
+     * Must be positive. Larger values provide more stable percentiles but consume
      * more memory. Smaller values react faster to performance changes but may
      * be more volatile.
      */

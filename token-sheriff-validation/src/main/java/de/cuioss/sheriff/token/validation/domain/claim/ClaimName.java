@@ -26,8 +26,7 @@ import java.util.stream.Collectors;
 /**
  * Defines standard JWT claim names and their expected value types.
  * Based on RFC 7519, OpenID Connect, and OAuth 2.0 specifications.
- * Includes information about whether each claim is mandatory according to its
- * respective specification.
+ * The description of a claim that this library requires names the token types it is required for.
  * <p>
  * Provides a standardized set of JWT claim names and types.
  *
@@ -37,15 +36,17 @@ import java.util.stream.Collectors;
 public enum ClaimName {
     /**
      * The "iss" (issuer) claim identifies the principal that issued the JWT.
-     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
+     * Required by this library for ACCESS_TOKEN and ID_TOKEN types; RFC 7519 makes it optional.
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.1">RFC 7519 - 4.1.1. "iss" (Issuer) Claim</a>
      */
-    ISSUER("iss", ClaimValueType.STRING, "The \"iss\" (issuer) claim identifies the principal that issued the JWT. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new IdentityMapper()),
+    ISSUER("iss", ClaimValueType.STRING, "The \"iss\" (issuer) claim identifies the principal that issued the JWT. Required by this library for ACCESS_TOKEN and ID_TOKEN types; RFC 7519 makes it optional.", new IdentityMapper()),
 
     /**
      * The "sub" (subject) claim identifies the principal that is the subject of the JWT.
-     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
+     * Required by this library for ACCESS_TOKEN and ID_TOKEN types unless the issuer configuration sets
+     * {@code claimSubOptional}. RFC 7519 makes the claim optional; OpenID Connect Core 1.0, section 2,
+     * requires it for an ID token and RFC 9068, section 2.2, for a JWT access token.
      * <p>
      * Mapped by {@link StrictStringMapper}: a present value must be a JSON string (RFC 7519 §4.1.2
      * defines it as a case-sensitive string), so a number, boolean, array or object is rejected
@@ -57,25 +58,25 @@ public enum ClaimName {
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.2">RFC 7519 - 4.1.2. "sub" (Subject) Claim</a>
      */
-    SUBJECT("sub", ClaimValueType.STRING, "The \"sub\" (subject) claim identifies the principal that is the subject of the JWT. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new StrictStringMapper()),
+    SUBJECT("sub", ClaimValueType.STRING, "The \"sub\" (subject) claim identifies the principal that is the subject of the JWT. Required by this library for ACCESS_TOKEN and ID_TOKEN types unless the issuer configuration sets claimSubOptional (OpenID Connect Core 1.0, section 2, for an ID token; RFC 9068, section 2.2, for a JWT access token); RFC 7519 makes it optional.",new StrictStringMapper()),
 
     /**
      * The "aud" (audience) claim identifies the recipients that the JWT is intended for.
-     * Required by RFC 7519 for ID_TOKEN type.
+     * Required by this library for ID_TOKEN type; RFC 7519 makes it optional.
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.3">RFC 7519 - 4.1.3. "aud" (Audience) Claim</a>
      * @see <a href="https://openid.net/specs/openid-connect-core-1_0.html#IDToken">OpenID Connect Core 1.0 - ID Token</a>
      */
-    AUDIENCE("aud", ClaimValueType.STRING_LIST, "The \"aud\" (audience) claim identifies the recipients that the JWT is intended for. Required by RFC 7519 for ID_TOKEN type.", new StrictStringListMapper()),
+    AUDIENCE("aud", ClaimValueType.STRING_LIST, "The \"aud\" (audience) claim identifies the recipients that the JWT is intended for. Required by this library for ID_TOKEN type; RFC 7519 makes it optional.", new StrictStringListMapper()),
 
     /**
      * The "exp" (expiration time) claim identifies the expiration time on or after which
      * the JWT MUST NOT be accepted for processing.
-     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
+     * Required by this library for ACCESS_TOKEN and ID_TOKEN types; RFC 7519 makes it optional.
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.4">RFC 7519 - 4.1.4. "exp" (Expiration Time) Claim</a>
      */
-    EXPIRATION("exp", ClaimValueType.DATETIME, "The \"exp\" (expiration time) claim identifies the expiration time on or after which the JWT MUST NOT be accepted for processing. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new OffsetDateTimeMapper()),
+    EXPIRATION("exp", ClaimValueType.DATETIME, "The \"exp\" (expiration time) claim identifies the expiration time on or after which the JWT MUST NOT be accepted for processing. Required by this library for ACCESS_TOKEN and ID_TOKEN types; RFC 7519 makes it optional.", new OffsetDateTimeMapper()),
 
     /**
      * The "nbf" (not before) claim identifies the time before which the JWT
@@ -88,11 +89,11 @@ public enum ClaimName {
 
     /**
      * The "iat" (issued at) claim identifies the time at which the JWT was issued.
-     * Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.
+     * Required by this library for ACCESS_TOKEN and ID_TOKEN types; RFC 7519 makes it optional.
      *
      * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.6">RFC 7519 - 4.1.6. "iat" (Issued At) Claim</a>
      */
-    ISSUED_AT("iat", ClaimValueType.DATETIME, "The \"iat\" (issued at) claim identifies the time at which the JWT was issued. Required by RFC 7519 for ACCESS_TOKEN and ID_TOKEN types.", new OffsetDateTimeMapper()),
+    ISSUED_AT("iat", ClaimValueType.DATETIME, "The \"iat\" (issued at) claim identifies the time at which the JWT was issued. Required by this library for ACCESS_TOKEN and ID_TOKEN types; RFC 7519 makes it optional.", new OffsetDateTimeMapper()),
 
     /**
      * The "jti" (JWT ID) claim provides a unique identifier for the JWT.

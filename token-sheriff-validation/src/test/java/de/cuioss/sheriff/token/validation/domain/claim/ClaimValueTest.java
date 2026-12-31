@@ -62,6 +62,19 @@ class ClaimValueTest implements ShouldHandleObjectContracts<ClaimValue> {
     }
 
     @Test
+    @DisplayName("A list claim keeps a copy: a later change of the caller's list does not show, and the list cannot be changed")
+    void shouldCopyTheList() {
+        java.util.List<String> callers = new java.util.ArrayList<>(java.util.List.of("reader"));
+
+        ClaimValue value = ClaimValue.forList("[reader]", callers);
+        callers.add("admin");
+
+        assertEquals(java.util.List.of("reader"), value.getAsList());
+        java.util.List<String> held = value.getAsList();
+        assertThrows(UnsupportedOperationException.class, () -> held.add("admin"));
+    }
+
+    @Test
     @DisplayName("Create ClaimValue for date time")
     void shouldCreateForDateTime() {
         ClaimValue value = ClaimValue.forDateTime(TEST_STRING, TEST_DATE);

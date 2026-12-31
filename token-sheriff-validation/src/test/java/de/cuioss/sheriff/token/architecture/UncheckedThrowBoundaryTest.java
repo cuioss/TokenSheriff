@@ -133,6 +133,7 @@ class UncheckedThrowBoundaryTest {
             Map.entry("de.cuioss.sheriff.token.validation.JWTValidationLogMessages$ERROR#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.JWTValidationLogMessages$INFO#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.JWTValidationLogMessages$WARN#<init>", UTILITY_CLASS_GUARD),
+            Map.entry("de.cuioss.sheriff.token.validation.domain.context.RequestHeaders#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.jwe.ConcatKdf#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.jwks.JwksLoaderFactory#<init>", UTILITY_CLASS_GUARD),
             Map.entry("de.cuioss.sheriff.token.validation.metrics.MetricsTickerFactory#<init>", UTILITY_CLASS_GUARD),

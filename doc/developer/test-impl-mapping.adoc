@@ -101,11 +101,15 @@ validator `ClaimMappingStrictnessTest` (`VALIDATION-8.10`: a strict `aud`, a Num
 array, the realm roles of a token without a `roles` claim, and the WARN for a replaced standard mapper)
 
 |`validation.domain.context`
-|`AccessTokenRequestTest`, `IdTokenRequestTest`, `RefreshTokenRequestTest`,
+|`AccessTokenRequestTest`, `IdTokenRequestTest`, `RefreshTokenRequestTest`, `RequestTextFormTest` (the text form
+of a request prints no token, header value or request URI), `RequestHeaderCopyTest` (the three records keep a deep
+copy of their headers, read without regard to case, with the values of two spellings merged),
 `ValidationContextTest`
 
 |`validation.domain.token`
-|`AccessTokenContentTest`, `BaseTokenContentTest`, `IdTokenContentTest` (including the ID-token
+|`AccessTokenContentTest`, `BaseTokenContentTest`, `TokenContentTextFormTest` (the text form of a validated token
+prints no claim), `TokenContentHelperAgreementTest` (the scope, role and group helpers treat an absent claim as an
+empty list), `IdTokenContentTest` (including the ID-token
 `groups` accessor),
 `MinimalTokenContentTest`, `RawClaimsTest`, `TokenContentTest`, `UnvalidatedRefreshTokenTest`
 
@@ -159,7 +163,8 @@ array, the realm roles of a token without a `roles` claim, and the WARN for a re
 |`MeasurementTypeTest`, `MetricsTickerFactoryTest`, `TokenValidatorMonitorTest`
 
 |`validation.pipeline`
-|`AccessTokenValidationPipelineTest`, `DecodedJwtTest`, `IdTokenValidationPipelineTest`,
+|`AccessTokenValidationPipelineTest`, `CustomRuleRefusalTest` (a refusal by a custom rule is logged as
+`TokenSheriff-159` and counted, also on a cache hit), `DecodedJwtTest`, `IdTokenValidationPipelineTest`,
 `IdentifierClaimNullEquivalenceTest`, `JweTokenSizeEntryPointTest`,
 `NonValidatingJwtParserJweDecodeModeTest`, `NonValidatingJwtParserJweRejectionAccountingTest`,
 `NonValidatingJwtParserJweTest`, `NonValidatingJwtParserTest`,
@@ -898,7 +903,8 @@ These tests check the code base as a whole rather than one package.
 exists, in every module), `DocumentedPackagePatternTest`, `DocumentedSampleTest` (a listing of the user documents
 that is marked `// Compiled sample: name` equals the region of that name in the test package `validation.samples`,
 whose `DocumentedSamples`, `CustomRoleMapper` and `DynamicTokenValidator` are compiled and run by
-`DocumentedSamplesTest`), `DslJsonTruncatedEscapeGuardTest`, `QuotedRegionTest` (the BFF integrator's guide
+`DocumentedSamplesTest`), `DslJsonTruncatedEscapeGuardTest`, `LogRecordLevelAgreementTest` (a log record is logged at the level of the class
+that holds it, `VALIDATION-7.1`), `QuotedRegionTest` (the BFF integrator's guide
 quotes the test application), `RequirementIdIntegrityTest`, `RequirementIdNotationTest` and
 `RequirementIdSourcesTest` (requirement ids are sequential, and every reference and link to one resolves),
 `SessionDependencyDirectionTest` (validation and commons never depend on the session module or the BFF

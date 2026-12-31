@@ -22,6 +22,8 @@ import lombok.ToString;
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -119,7 +121,10 @@ public class ClaimValue implements Serializable {
      * @param list           the list of string values
      */
     public static ClaimValue forList(String originalString, List<String> list) {
-        return new ClaimValue(originalString, ClaimValueType.STRING_LIST, list, null);
+        // A copy, so that a later change of the caller's list does not change a validated claim. Not
+        // List.copyOf: a mapper of an application may pass a list that holds null
+        return new ClaimValue(originalString, ClaimValueType.STRING_LIST,
+                Collections.unmodifiableList(new ArrayList<>(list)), null);
     }
 
     /**

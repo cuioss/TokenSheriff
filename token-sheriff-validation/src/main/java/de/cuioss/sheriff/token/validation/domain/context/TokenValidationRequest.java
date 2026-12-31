@@ -52,10 +52,14 @@ public sealed interface TokenValidationRequest
     /**
      * Returns the HTTP headers from the original request.
      * <p>
-     * Header names are expected to be lowercase per RFC 9113 (HTTP/2) and RFC 7230 (HTTP/1.1).
-     * The returned map is an unmodifiable defensive copy.
+     * The map is a deep copy that cannot be changed, and neither can its value lists: a later change
+     * of what the caller passed does not reach it. It is read without regard to the case of a header
+     * name (RFC 9110, section 5.1), so {@code get("Authorization")} finds {@code authorization}.
+     * Names that differ only in case are one header: their values are merged into one list, the names
+     * taken in their natural order, so that no value is dropped and the order does not depend on the
+     * caller's map.
      *
-     * @return immutable map of HTTP headers, never null (may be empty)
+     * @return unmodifiable map of HTTP headers, never null (may be empty)
      */
     Map<String, List<String>> httpHeaders();
 }

@@ -347,13 +347,15 @@ _See specifications: xref:architecture.adoc#securityeventcounter[SecurityEventCo
 [#VALIDATION-7.1]
 ==== VALIDATION-7.1: Log Levels
 
-Support different log levels for different types of events:
+Each event is logged at the level that says who has to act:
 
-* ERROR: Authentication failures, token validation errors
-* WARN: Suspicious activities, token format issues
-* INFO: Successful token validations, key rotations
-* DEBUG: Detailed token processing information
-* TRACE: Highly detailed debugging information
+* ERROR: the library cannot do its work, and an operator has to act: a JWKS or a discovery document that cannot be loaded or parsed
+* WARN: a refused token (a failed signature, a failed claim check, a malformed token), a suspicious request, and a configuration that relaxes a check. A refused token is the expected answer to a wrong token and no fault of the service, so it is not an ERROR
+* INFO: events in the life of the library, such as loaded keys and a key rotation
+* DEBUG: a successful token validation and the steps of the processing
+* TRACE: highly detailed debugging information
+
+A log record is logged at the level of the class that holds it, and its identifier lies in the range of that class (xref:../LogMessages.adoc[Log Messages]): `LogRecordLevelAgreementTest` reads the main sources for it.
 
 _See specification: xref:architecture.adoc[Architecture]_
 

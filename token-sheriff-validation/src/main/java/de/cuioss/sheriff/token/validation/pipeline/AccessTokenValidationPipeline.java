@@ -45,6 +45,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer.sanitize;
+
 /**
  * Pipeline for validating access tokens with caching support.
  * <p>
@@ -194,9 +196,7 @@ public class AccessTokenValidationPipeline {
             if (!customValidationRules.isEmpty()) {
                 ValidationContext cacheHitContext = new ValidationContext(now,
                         cachedIssuerConfig.getClockSkewSeconds(), cachedIssuerConfig.getMaxTokenAgeSeconds());
-                for (TokenValidationRule rule : customValidationRules) {
-                    rule.validate(cachedToken, cacheHitContext);
-                }
+                runCustomRules(cachedToken, cacheHitContext);
             }
             return cachedToken;
         }
@@ -293,9 +293,7 @@ public class AccessTokenValidationPipeline {
         runDpopValidation(request, decodedJwt, issuerConfig.getIssuerIdentifier(), tokenString);
 
         // 8.6 Run custom validation rules (after all built-in validation, before cache store)
-        for (TokenValidationRule rule : customValidationRules) {
-            rule.validate(validatedToken, context);
-        }
+        runCustomRules(validatedToken, context);
 
         LOGGER.debug("Token successfully validated");
 
@@ -303,6 +301,27 @@ public class AccessTokenValidationPipeline {
         cache.put(tokenString, validatedToken, context, performanceMonitor);
 
         return validatedToken;
+    }
+
+    /**
+     * Runs the custom rules in their order. The first refusal is logged as {@code TokenSheriff-159},
+     * counted under the event type its exception names, and rethrown unchanged.
+     * <p>
+     * The text of the exception is written by the rule and may quote the token, so it is sanitised,
+     * and the exception object, whose stack trace would print it raw, is not attached (CWE-117).
+     *
+     * @throws TokenValidationException the refusal of a rule
+     */
+    private void runCustomRules(AccessTokenContent token, ValidationContext context) {
+        for (TokenValidationRule rule : customValidationRules) {
+            try {
+                rule.validate(token, context);
+            } catch (TokenValidationException e) {
+                LOGGER.warn(JWTValidationLogMessages.WARN.CUSTOM_RULE_REJECTED, sanitize(e.getMessage()));
+                securityEventCounter.increment(e.getEventType());
+                throw e;
+            }
+        }
     }
 
     /**

@@ -47,12 +47,6 @@ public final class JWTValidationLogMessages {
      */
     @UtilityClass
     public static final class ERROR {
-        public static final LogRecord SIGNATURE_VALIDATION_FAILED = LogRecordModel.builder()
-                .prefix(PREFIX)
-                .identifier(200)
-                .template("Failed to validate validation signature: %s")
-                .build();
-
         public static final LogRecord JWKS_CONTENT_SIZE_EXCEEDED = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(201)
@@ -316,7 +310,7 @@ public final class JWTValidationLogMessages {
         public static final LogRecord CLAIM_SUB_OPTIONAL_WARNING = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(131)
-                .template("IssuerConfig for issuer '%s' has claimSubOptional=true. This is not conform to RFC 7519 which requires the 'sub' claim for ACCESS_TOKEN and ID_TOKEN types. Use this setting only when necessary and ensure appropriate alternative validation mechanisms.")
+                .template("IssuerConfig for issuer '%s' has claimSubOptional=true. A token without the 'sub' claim is accepted, although this library requires the claim for ACCESS_TOKEN and ID_TOKEN types by default, following OpenID Connect Core 1.0 section 2 (ID token) and RFC 9068 section 2.2 (JWT access token). Use this setting only when necessary and ensure appropriate alternative validation mechanisms.")
                 .build();
 
         public static final LogRecord BACKGROUND_REFRESH_NO_HANDLER = LogRecordModel.builder()
@@ -626,6 +620,16 @@ public final class JWTValidationLogMessages {
                 .prefix(PREFIX)
                 .identifier(181)
                 .template("IssuerConfig for issuer '%s' replaces the standard mapper of the claim '%s' by a custom mapper: what the checks of the library read of this claim is what that mapper returns")
+                .build();
+
+        /**
+         * The signature of a token was refused: it does not verify, its bytes cannot be decoded, or
+         * the verifier failed. The token is refused; the argument is the sanitised reason.
+         */
+        public static final LogRecord SIGNATURE_VALIDATION_FAILED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(182)
+                .template("Failed to validate the token signature: %s")
                 .build();
 
     }

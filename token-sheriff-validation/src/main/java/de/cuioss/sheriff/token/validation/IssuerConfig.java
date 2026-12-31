@@ -262,12 +262,14 @@ public class IssuerConfig implements LoadingStatusProvider {
      * to be present in tokens from this issuer.
      * </p>
      * <p>
-     * <strong>Warning:</strong> Setting this to {@code true} relaxes RFC 7519 compliance.
-     * According to RFC 7519 Section 4.1.2, the "sub" claim is required for ACCESS_TOKEN and ID_TOKEN types.
+     * <strong>Warning:</strong> Setting this to {@code true} relaxes a requirement of this library.
+     * RFC 7519, section 4.1.2, makes the "sub" claim optional. This library requires it for
+     * ACCESS_TOKEN and ID_TOKEN types, as OpenID Connect Core 1.0, section 2, does for an ID token
+     * and RFC 9068, section 2.2, for a JWT access token.
      * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
      * </p>
      * <p>
-     * Default value is {@code false} (subject claim is mandatory, RFC compliant).
+     * Default value is {@code false} (subject claim is mandatory).
      * </p>
      *
      * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#SUBJECT
@@ -933,15 +935,17 @@ public class IssuerConfig implements LoadingStatusProvider {
          * that don't include the subject claim in access tokens by default.
          * </p>
          * <p>
-         * <strong>Warning:</strong> Setting this to {@code true} relaxes RFC 7519 compliance.
-         * According to RFC 7519 Section 4.1.2, the "sub" claim is required for ACCESS_TOKEN and ID_TOKEN types.
+         * <strong>Warning:</strong> Setting this to {@code true} relaxes a requirement of this library.
+         * RFC 7519, section 4.1.2, makes the "sub" claim optional. This library requires it for
+         * ACCESS_TOKEN and ID_TOKEN types, as OpenID Connect Core 1.0, section 2, does for an ID token
+         * and RFC 9068, section 2.2, for a JWT access token.
          * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
          * </p>
          * <p>
-         * Default value is {@code false} (subject claim is mandatory, RFC compliant).
+         * Default value is {@code false} (subject claim is mandatory).
          * </p>
          *
-         * @param claimSubOptional {@code true} to make the subject claim optional, {@code false} to require it (RFC compliant)
+         * @param claimSubOptional {@code true} to make the subject claim optional, {@code false} to require it
          * @return this builder instance for method chaining
          * @see de.cuioss.sheriff.token.validation.domain.claim.ClaimName#SUBJECT
          * @see <a href="https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.2">RFC 7519 - 4.1.2. "sub" (Subject) Claim</a>
@@ -1260,7 +1264,11 @@ public class IssuerConfig implements LoadingStatusProvider {
          * </p>
          * <p>
          * The file should contain a valid JWKS JSON structure with public keys only.
-         * The file will be read during the first key access and cached in memory.
+         * {@link #build()} of an enabled issuer reads the file and throws an
+         * {@link IllegalArgumentException} if it cannot be read. The content is parsed once, when the
+         * loader is initialized ({@link JwksLoader#initJWKSLoader(SecurityEventCounter)}), and the keys
+         * are kept in memory: a later change of the file has no effect. A disabled issuer does not read
+         * the file.
          * </p>
          * <p>
          * Example usage:
@@ -1301,7 +1309,8 @@ public class IssuerConfig implements LoadingStatusProvider {
          * </p>
          * <p>
          * The content should be a valid JWKS JSON structure containing public keys only.
-         * The content will be parsed during the first key access and cached in memory.
+         * The content is parsed once, when the loader is initialized
+         * ({@link JwksLoader#initJWKSLoader(SecurityEventCounter)}), and the keys are kept in memory.
          * </p>
          * <p>
          * Example usage:
@@ -1420,7 +1429,7 @@ public class IssuerConfig implements LoadingStatusProvider {
                 requireNoNullElement(issuerIdentifier != null ? issuerIdentifier : "unknown");
             }
 
-            // Warn about RFC compliance when subject claim is made optional
+            // Warn when the subject claim is made optional, for a disabled issuer as well
             if (claimSubOptional) {
                 LOGGER.warn(JWTValidationLogMessages.WARN.CLAIM_SUB_OPTIONAL_WARNING, issuerIdentifier != null ? issuerIdentifier : "unknown");
             }

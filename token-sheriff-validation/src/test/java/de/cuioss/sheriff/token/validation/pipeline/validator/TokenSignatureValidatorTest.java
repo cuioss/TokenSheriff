@@ -129,7 +129,7 @@ class TokenSignatureValidatorTest {
 
         // Verify log message
         LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                JWTValidationLogMessages.ERROR.SIGNATURE_VALIDATION_FAILED.resolveIdentifierString());
+                JWTValidationLogMessages.WARN.SIGNATURE_VALIDATION_FAILED.resolveIdentifierString());
 
         // Verify security event was recorded
         assertTrue(securityEventCounter.getCount(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED) > initialCount);
@@ -238,7 +238,7 @@ class TokenSignatureValidatorTest {
         assertEquals(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED, exception.getEventType());
 
         var records = TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(TestLogLevel.WARN,
-                JWTValidationLogMessages.ERROR.SIGNATURE_VALIDATION_FAILED.resolveIdentifierString());
+                JWTValidationLogMessages.WARN.SIGNATURE_VALIDATION_FAILED.resolveIdentifierString());
         assertEquals(1, records.size());
         assertNull(records.getFirst().getThrown(),
                 "no exception object whose message may quote the token input");

@@ -357,8 +357,10 @@ public final class JwtPropertyKeys {
          * that don't include the subject claim in access tokens by default.
          * </p>
          * <p>
-         * <strong>Warning:</strong> Setting this to {@code true} relaxes RFC 7519 compliance.
-         * According to RFC 7519 Section 4.1.2, the "sub" claim is required for ACCESS_TOKEN and ID_TOKEN types.
+         * <strong>Warning:</strong> Setting this to {@code true} relaxes a requirement of the library.
+         * RFC 7519, section 4.1.2, makes the "sub" claim optional. The library requires it for ACCESS_TOKEN
+         * and ID_TOKEN types, as OpenID Connect Core 1.0, section 2, does for an ID token and RFC 9068,
+         * section 2.2, for a JWT access token.
          * Use this option only when necessary and ensure appropriate alternative validation mechanisms.
          * </p>
          * <p>

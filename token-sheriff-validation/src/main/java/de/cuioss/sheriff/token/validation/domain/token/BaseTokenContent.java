@@ -29,17 +29,18 @@ import java.util.Map;
  * <p>
  * This abstract class provides common functionality for token content implementations,
  * including storage of claims, the raw token string, and token type. It serves as
- * the foundation for specific token type implementations like:
+ * the foundation for the two token type implementations the sealed class permits:
  * <ul>
  *   <li>{@link AccessTokenContent} - For OAuth2/OIDC access tokens</li>
  *   <li>{@link IdTokenContent} - For OIDC ID tokens</li>
- *   <li>{@link UnvalidatedRefreshToken} - For OAuth2 refresh tokens</li>
  * </ul>
+ * {@link UnvalidatedRefreshToken} is not a subtype: it implements {@link MinimalTokenContent} directly.
  * <p>
  * The class is immutable and thread-safe: the claims map is defensively copied into an
  * unmodifiable map in the constructor, so callers can neither mutate the stored claims
- * through the constructor argument nor through {@link #getClaims()}. Equality and string
- * representation are implemented via Lombok's {@code @EqualsAndHashCode} and {@code @ToString}.
+ * through the constructor argument nor through {@link #getClaims()}. Equality is implemented via
+ * Lombok's {@code @EqualsAndHashCode}. The string representation names the token type and prints
+ * neither a claim nor the raw token.
  * <p>
  * For more details on token structure, see the
  * <a href="https://github.com/cuioss/TokenSheriff/tree/main/doc/validation/architecture.adoc#token-structure">Token Structure</a>
@@ -56,7 +57,12 @@ public abstract sealed class BaseTokenContent implements TokenContent
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /**
+     * The claims hold personal data and text an issuer or a caller chose, so they are kept out of
+     * {@code toString} like the raw token.
+     */
     @Getter
+    @ToString.Exclude
     private final Map<String, ClaimValue> claims;
 
     @Getter

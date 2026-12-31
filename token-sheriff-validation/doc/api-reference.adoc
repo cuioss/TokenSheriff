@@ -138,7 +138,7 @@ The table lists every setter of `IssuerConfig.builder()`. A setting marked _Weak
 
 |`claimSubOptional()`
 |`false`
-|Stops requiring the `sub` claim. Weakens: a token without a subject is accepted, which RFC 7519 does not allow for access and ID tokens, so the application may act on a token that names no principal. `build()` logs WARN `TokenSheriff-131`, also for a disabled issuer.
+|Stops requiring the `sub` claim. Weakens: a token without a subject is accepted, although the library requires the claim for access and ID tokens by default (OpenID Connect Core 1.0, section 2; RFC 9068, section 2.2), so the application may act on a token that names no principal. `build()` logs WARN `TokenSheriff-131`, also for a disabled issuer.
 
 |`accessTokenAudienceOptional()`
 |`false`

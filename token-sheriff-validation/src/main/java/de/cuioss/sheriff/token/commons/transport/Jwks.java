@@ -46,7 +46,7 @@ public record Jwks(List<JwkKey> keys) {
     }
 
     /**
-     * Checks if this JWKS contains any keys.
+     * Tells whether this JWKS holds no key: the keys list is {@code null} or has no element.
      *
      * @return true if keys list is null or empty, false otherwise
      */
