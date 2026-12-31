@@ -84,9 +84,9 @@ class RFC7519JWTComplianceTest {
 
             assertNotNull(result, "Token should be parsed successfully");
 
-            // Subject claim is mandatory per RFC 7519
+            // The subject claim is mandatory by default (RFC 9068, OpenID Connect Core); RFC 7519 leaves it optional
             Optional<String> subject = result.getSubject();
-            assertTrue(subject.isPresent(), "Subject must be present according to RFC 7519");
+            assertTrue(subject.isPresent(), "Subject must be present by default");
         }
 
         @ParameterizedTest
@@ -301,9 +301,9 @@ class RFC7519JWTComplianceTest {
             // Verify that standard claims are accessible
             assertNotNull(result.getIssuer());
 
-            // Subject claim is mandatory per RFC 7519
+            // The subject claim is mandatory by default (RFC 9068, OpenID Connect Core); RFC 7519 leaves it optional
             Optional<String> subject = result.getSubject();
-            assertTrue(subject.isPresent(), "Subject must be present according to RFC 7519");
+            assertTrue(subject.isPresent(), "Subject must be present by default");
 
             assertNotNull(result.getExpirationDateTime());
             assertNotNull(result.getIssuedAtDateTime());

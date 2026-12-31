@@ -147,8 +147,8 @@ class TokenSheriffDevUIRuntimeServiceTest {
         assertAll(
                 () -> assertEquals(false, result.get("valid")),
                 () -> assertNotNull(result.get("error")),
-                () -> assertNotEquals(SIZE_REFUSAL, result.get("error"),
-                        "below the limit the size is not the reason"));
+                () -> assertFalse(String.valueOf(result.get("error")).contains("exceeds maximum"),
+                        "below the limit the size is not the reason: " + result.get("error")));
     }
 
     /** A token of three parts, as a signed one has, whose length is {@code length} characters. */

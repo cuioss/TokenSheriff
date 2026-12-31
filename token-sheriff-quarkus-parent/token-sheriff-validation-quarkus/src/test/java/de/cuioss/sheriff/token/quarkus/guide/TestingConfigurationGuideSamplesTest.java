@@ -73,8 +73,10 @@ class TestingConfigurationGuideSamplesTest {
         String foreignSignature = otherToken.getRawToken().split("\\.")[2];
         String forgedToken = parts[0] + "." + parts[1] + "." + foreignSignature;
 
+        var request = AccessTokenRequest.of(forgedToken);
+
         var refusal = assertThrows(TokenValidationException.class, () ->
-                tokenValidator.createAccessToken(AccessTokenRequest.of(forgedToken)));
+                tokenValidator.createAccessToken(request));
         assertEquals(SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED, refusal.getEventType());
     }
 
@@ -95,9 +97,10 @@ class TestingConfigurationGuideSamplesTest {
         // Only now give the token an issuer the validator does not know
         tokenHolder.withClaim("iss", ClaimValue.forPlainString("https://unknown-issuer.example.com"));
 
+        var request = AccessTokenRequest.of(tokenHolder.getRawToken());
+
         var refusal = assertThrows(TokenValidationException.class, () ->
-                tokenValidator.createAccessToken(
-                        AccessTokenRequest.of(tokenHolder.getRawToken())));
+                tokenValidator.createAccessToken(request));
         assertEquals(SecurityEventCounter.EventType.NO_ISSUER_CONFIG, refusal.getEventType());
     }
 

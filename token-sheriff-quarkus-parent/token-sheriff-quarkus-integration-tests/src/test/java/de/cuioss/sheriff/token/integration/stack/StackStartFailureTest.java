@@ -69,7 +69,7 @@ class StackStartFailureTest {
     private static final String REMOVE = "\nrm --force --volumes ";
     private static final String STOP = "\nstop ";
     private static final String COMPOSE_DOWN = " down";
-    private static final String PORT_FORWARDING = "The cause is the port forwarding of this machine";
+    private static final String PORT_FORWARDING = "The likely cause is the port forwarding of this machine";
 
     /**
      * Lists the image of the application. Answers the question of the script for the containers of this
@@ -182,6 +182,25 @@ class StackStartFailureTest {
                 () -> assertEquals(!portNamed, run.output().contains(
                                 "Error: Keycloak was not ready after 2 attempts (container: %s, HTTP status of %s: %s)"
                                         .formatted(containerState, KEYCLOAK_URL, httpCode)),
+                        run.output()));
+    }
+
+    @Test
+    @DisplayName("Should give what curl says about a port that gives no HTTP answer, and name the log")
+    void shouldGiveWhatCurlSays() throws Exception {
+        write(STATE + KEYCLOAK, HEALTHY);
+        write("http-code", "curl: (35) error:0A000126:SSL routines::unexpected eof while reading\n" + NO_ANSWER);
+
+        Run run = start(Map.of());
+
+        assertAll("a port that ends the TLS handshake",
+                () -> assertTrue(run.output().contains(
+                        "curl says: curl: (35) error:0A000126:SSL routines::unexpected eof while reading"),
+                        run.output()),
+                () -> assertTrue(run.output().contains(PORT_FORWARDING), run.output()),
+                () -> assertTrue(run.output().contains(
+                        "A Keycloak that takes the connection and sends no HTTP answer reads the same. Its log: "
+                                + "the files app-logs-start-failure-<service>-<time>.txt"),
                         run.output()));
     }
 

@@ -91,7 +91,8 @@ public sealed interface TokenContent extends MinimalTokenContent permits BaseTok
     /**
      * Gets the subject claim as an Optional.
      * <p>
-     * The 'sub' (subject) claim is required by RFC 7519 specification, but this implementation
+     * The 'sub' (subject) claim is required of an access token by RFC 9068 and of an ID token by OpenID
+     * Connect Core (RFC 7519 leaves it optional), but this implementation
      * allows it to be optional when the issuer configuration has claimSubOptional
      * set to {@code true}. This provides compatibility with token issuers like Keycloak
      * that may not include the subject claim in certain token types (e.g., access tokens).

@@ -51,9 +51,10 @@ curl -k https://localhost:10443/q/health
 ./scripts/stop-integration-container.sh
 ----
 
-This module has no Surefire unit tests of its own: every test class under `src/test` is a
+The Surefire unit tests of this module are the few `*Test` classes that need no running stack, such as
+those of the start script (`StackStartFailureTest`); every other test class under `src/test` is a
 `*SpecIT` / `*IT` Failsafe class or a support class. With `-DskipITs=true` the third command
-therefore runs the unit tests of the upstream modules that `-am` builds and nothing in this module;
+therefore runs these unit tests and those of the upstream modules that `-am` builds;
 the integration specs of this module run only through the two profile commands above it. The
 upstream tests use the `token-sheriff-validation` `generators` test jar, which only the `package`
 phase builds, so the command goes through `verify` with `-am`, never through the `test` goal.
@@ -678,10 +679,12 @@ the retry probe, each on its host port. A wait that ends without an answer canno
 not start from a host port that is not forwarded, so the script asks Docker for the container and the port
 for any HTTP answer:
 
-* When the container is healthy and the port gives no answer at all, the last lines name the host port and
-  the command that checks it, and say that another run does not help: the cause is the port forwarding of
-  the machine. The application image has no health check; for it the line `started in` of its log
-  counts.
+* When the container is healthy and the port gives no HTTP answer at all, the last lines name the host port,
+  what curl says and the command that checks the port. The likely cause is then the port forwarding of the
+  machine, which another run does not repair. A service that takes the connection and sends no HTTP answer
+  reads the same, since the health check of Keycloak only opens a socket: the log of the service, which the
+  lines name, tells the two apart. The application image has no health check; for it the line `started in`
+  of its log counts.
 * In every other case they name the service, the state of its container and the HTTP status of the port.
 
 Both messages count the attempts of the wait, not seconds: an attempt on a port that is not forwarded

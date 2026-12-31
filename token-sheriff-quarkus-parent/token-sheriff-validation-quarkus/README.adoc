@@ -133,8 +133,9 @@ sheriff:
 ----
 
 NOTE: An issuer is only considered when it carries `enabled: true`. An issuer without it is ignored.
-An enabled issuer names the audience its tokens are issued for (`expected-audience`), or switches the check
-off with `audience-validation-disabled: true`; with neither the application does not start.
+An enabled issuer names the audience its tokens are issued for, with `expected-audience` or with both
+`expected-access-token-audience` and `expected-id-token-audience`, or switches the check off with
+`audience-validation-disabled: true`; with none of these the application does not start.
 
 The examples of this section are YAML. The extension depends on `quarkus-config-yaml`, so an application
 that uses it reads `application.yaml` without a dependency of its own. Every key can be written in

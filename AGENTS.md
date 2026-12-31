@@ -50,8 +50,9 @@ run on Java 21. Use only Java 21 language and API there (`token-sheriff-validati
   multi-IDP profile, the application, which every start replaces. `KEEP_STACK_ON_FAILURE=true` keeps
   them for a look, and they then block the next run of every checkout: stop them with
   `scripts/stop-integration-container.sh` of the integration-test module of that checkout before you go on.
-- A start that ends with "host port 1090 did not answer" and "the container of Keycloak is healthy" names a
-  fault of the machine's port forwarding, not of Keycloak, and no further run repairs it. The same holds for the
+- A start that ends with "host port 1090 did not answer" and "the container of Keycloak is healthy" most likely
+  names a fault of the machine's port forwarding, which no further run repairs; the log of Keycloak the lines
+  name rules out a Keycloak that takes the connection and does not answer. The same holds for the
   other ports the message can name. Check the port with a container of the stack up
   (`KEEP_STACK_ON_FAILURE=true`): `curl -k -m 6 https://localhost:1090/health/ready`.
 

@@ -44,7 +44,8 @@ quarkus.native.monitoring=jcmd,jfr,heapdump
 
 === Reflection Configuration
 
-An application registers nothing for reflection. Which types are registered, and by which module, is described in
+An application registers nothing for reflection for the types of the extension; its own types that are read by
+reflection it registers itself. Which types of the extension are registered, and by which module, is described in
 xref:../configuration/native-image-configuration.adoc#_reflection_configuration[Native Image Configuration § Reflection Configuration].
 
 === Garbage Collection
