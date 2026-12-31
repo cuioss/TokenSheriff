@@ -199,11 +199,11 @@ class DocumentedSamplesTest {
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.shutdown(); // refuses every task from now on
         try (DynamicTokenValidator dynamic = new DynamicTokenValidator(() -> {
-            closes.add(new AtomicInteger());
-            return List.of(IssuerConfig.builder()
-                    .issuerIdentifier("https://example.com").expectedAudience("my-api")
-                    .jwksLoader(new CountingLoader(closes.getLast())).build());
-        }, scheduler)) {
+                 closes.add(new AtomicInteger());
+                 return List.of(IssuerConfig.builder()
+                         .issuerIdentifier("https://example.com").expectedAudience("my-api")
+                         .jwksLoader(new CountingLoader(closes.getLast())).build());
+             }, scheduler)) {
             dynamic.reloadIssuers();
 
             assertEquals(List.of(0, 0), closes.stream().map(AtomicInteger::get).toList(),
