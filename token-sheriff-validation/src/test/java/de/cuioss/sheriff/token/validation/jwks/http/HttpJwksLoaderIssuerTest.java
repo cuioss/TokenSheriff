@@ -309,6 +309,13 @@ class HttpJwksLoaderIssuerTest {
         jwksLoader = new HttpJwksLoader(config);
         jwksLoader.initJWKSLoader(securityEventCounter).join();
 
+        // This class serves no key set, so the load ends at the jwks_uri: that it was fetched for the
+        // configured issuer shows that the comparison passed and nothing else ended the load before.
+        // The status OK with loaded keys is asserted by
+        // IssuerConfigDiscoveryIssuerTest.shouldTolerateTrailingSlashDifference.
+        assertEquals(1, moduleDispatcher.getCallCounter(), "the discovery document was fetched");
+        LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.ERROR,
+                "Failed to load JWKS for issuer " + baseUrl + "/: ");
         assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.ISSUER_MISMATCH),
                 "A trailing-slash difference must not be treated as an advertised-issuer mismatch");
     }

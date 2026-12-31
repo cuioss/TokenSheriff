@@ -94,7 +94,8 @@ public class CollectionClaimHandler {
         var availableValues = getValues();
         @SuppressWarnings("SlowListContainsAll")
         var result = availableValues.containsAll(expectedValues);
-        LOGGER.debug("Value check result=%s (expected=%s, available=%s)", result, expectedValues, availableValues);
+        // The values of the claim are token content and are logged at no level (ADR-0022)
+        LOGGER.debug("Value check result=%s (expected=%s)", result, expectedValues);
         return result;
     }
 
@@ -114,8 +115,8 @@ public class CollectionClaimHandler {
             return true;
         }
         givenLogger.debug(
-                "Current claim does not provide all needed values:\nMissing in claim='%s',\nExpected='%s'\nPresent in claim='%s', %s",
-                delta, expectedValues, getValues(), logContext);
+                "Current claim does not provide all needed values:\nMissing in claim='%s',\nExpected='%s', %s",
+                delta, expectedValues, logContext);
         return false;
     }
 

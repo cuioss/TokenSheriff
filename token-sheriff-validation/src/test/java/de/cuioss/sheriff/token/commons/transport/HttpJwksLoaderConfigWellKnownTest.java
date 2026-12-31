@@ -105,14 +105,15 @@ class HttpJwksLoaderConfigWellKnownTest {
     }
 
     @Test
-    @DisplayName("Should create default executor for well-known configuration")
+    @DisplayName("Should enable the refresh for a well-known configuration without creating an executor")
     void shouldCreateDefaultExecutorForWellKnown() {
         HttpJwksLoaderConfig config = HttpJwksLoaderConfig.builder()
                 .wellKnownUrl(TEST_WELL_KNOWN_URL)
                 .refreshIntervalSeconds(60)
                 .build();
 
-        assertNotNull(config.getScheduledExecutorService());
+        assertTrue(config.isBackgroundRefreshEnabled());
+        assertNull(config.getScheduledExecutorService());
     }
 
     @Test

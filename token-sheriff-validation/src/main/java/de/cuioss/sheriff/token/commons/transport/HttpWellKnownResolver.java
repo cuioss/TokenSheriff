@@ -74,9 +74,17 @@ public class HttpWellKnownResolver implements LoadingStatusProvider {
      * revalidated (M2). Keeps a stale discovery document from being served indefinitely while
      * still avoiding a network round-trip on every lookup.
      */
-    private static final Duration DISCOVERY_SUCCESS_TTL = Duration.ofMinutes(15);
+    static final Duration DISCOVERY_SUCCESS_TTL = Duration.ofMinutes(15);
+
+    private static final String DISCOVERY_DOCUMENT = "well-known discovery document";
+
+    /** The fixed text logged for a successful answer that carries no document. */
+    private static final String NO_DOCUMENT_IN_ANSWER = "the endpoint answered without a document";
 
     private final HttpAdapter<WellKnownResult> wellKnownAdapter;
+
+    /** The bound of one whole discovery exchange, derived from the configured timeouts. */
+    private final Duration exchangeDeadline;
     private final long successTtlNanos;
 
     /**
@@ -109,7 +117,8 @@ public class HttpWellKnownResolver implements LoadingStatusProvider {
 
         /**
          * No usable discovery document was obtained: a transport failure, an error response, a
-         * blocked discovery endpoint, or a document that is unreadable or lacks a {@code jwks_uri}.
+         * blocked discovery endpoint, a successful answer without a document, or a document that is
+         * unreadable or lacks a {@code jwks_uri}.
          * May succeed on a later load.
          */
         UNAVAILABLE,
@@ -175,6 +184,7 @@ public class HttpWellKnownResolver implements LoadingStatusProvider {
 
         // Wrap with retry behavior
         this.wellKnownAdapter = ResilientHttpAdapter.wrap(baseAdapter, config.getRetryConfig());
+        this.exchangeDeadline = ExchangeDeadline.of(config.getHttpHandler(), config.getRetryConfig());
         this.successTtlNanos = successTtl.toNanos();
         this.egressPolicy = config.getEgressPolicy();
         this.discoveryUri = config.getHttpHandler().getUri();
@@ -238,13 +248,20 @@ public class HttpWellKnownResolver implements LoadingStatusProvider {
             // Do not cache failures (M2): clear any expired entry so the next call retries discovery.
             return failLoad(FailureReason.UNAVAILABLE);
         }
-        HttpResult<WellKnownResult> loaded = wellKnownAdapter.getBlocking();
+        // Bounded as a whole (see ExchangeDeadline): a discovery body that stalls ends as a failed load
+        HttpResult<WellKnownResult> loaded = wellKnownAdapter.getBlocking(exchangeDeadline);
         if (loaded.isSuccess()) {
             Optional<WellKnownResult> document = loaded.getContent();
-            if (document.isPresent() && document.get().getIssuer().isEmpty()) {
+            if (document.isEmpty()) {
+                // A success without a document, as a 204 is, is no discovery result: it is not cached
+                // and not reported as OK, so the next call asks again
+                LOGGER.error(TransportLogMessages.ERROR.JSON_PARSE_FAILED, DISCOVERY_DOCUMENT, NO_DOCUMENT_IN_ANSWER);
+                return failLoad(FailureReason.UNAVAILABLE);
+            }
+            if (document.get().getIssuer().isEmpty()) {
                 // A document without an issuer is a failed load for every accessor: its jwks_uri is
                 // never handed out, and the distinct reason lets a caller treat it as terminal.
-                LOGGER.error(TransportLogMessages.ERROR.JSON_PARSE_FAILED, "well-known discovery document",
+                LOGGER.error(TransportLogMessages.ERROR.JSON_PARSE_FAILED, DISCOVERY_DOCUMENT,
                         "Missing required field: issuer");
                 return failLoad(FailureReason.ISSUER_ABSENT);
             }

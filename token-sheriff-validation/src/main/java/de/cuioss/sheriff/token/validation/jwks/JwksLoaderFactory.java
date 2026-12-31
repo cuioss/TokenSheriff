@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.validation.jwks;
 
 import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
+import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.validation.jwks.http.HttpJwksLoader;
 import de.cuioss.sheriff.token.validation.jwks.key.JWKSKeyLoader;
 import de.cuioss.tools.logging.CuiLogger;
@@ -62,6 +63,16 @@ public class JwksLoaderFactory {
 
     private static final CuiLogger LOGGER = new CuiLogger(JwksLoaderFactory.class);
 
+    /**
+     * The parser configuration of a key set read from a file or given as a string. The
+     * {@code ParserConfig} of the validator does not reach these loaders, and the default bound of a
+     * decoded token part (8 KB) is too small for a key set with a few RSA keys: such a key set is
+     * bound by the size an HTTP key set may have, {@link ParserConfig#DEFAULT_MAX_HTTP_RESPONSE_SIZE}.
+     */
+    private static final ParserConfig LOCAL_KEY_SET_PARSER_CONFIG = ParserConfig.builder()
+            .maxPayloadSize(ParserConfig.DEFAULT_MAX_HTTP_RESPONSE_SIZE)
+            .build();
+
 
     /**
      * Creates a JwksLoader that loads JWKS from an HTTP endpoint.
@@ -88,6 +99,7 @@ public class JwksLoaderFactory {
         LOGGER.debug("Resolving key loader for JWKS file: %s", filePath);
         return JWKSKeyLoader.builder()
                 .jwksFilePath(filePath) // Store the file path for deferred loading
+                .parserConfig(LOCAL_KEY_SET_PARSER_CONFIG)
                 .jwksType(JwksType.FILE)
                 .build();
     }
@@ -104,6 +116,7 @@ public class JwksLoaderFactory {
         LOGGER.debug("Resolving key loader for in-memory JWKS data");
         return JWKSKeyLoader.builder()
                 .jwksContent(jwksContent) // Store the content for deferred loading
+                .parserConfig(LOCAL_KEY_SET_PARSER_CONFIG)
                 .jwksType(JwksType.MEMORY)
                 .build();
     }

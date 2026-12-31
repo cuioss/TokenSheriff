@@ -74,7 +74,6 @@ public class SecurityEventCounter {
 
         // Missing claims
         MISSING_CLAIM(EventCategory.SEMANTIC_ISSUES),
-        MISSING_RECOMMENDED_ELEMENT(EventCategory.SEMANTIC_ISSUES),
 
         // Validation failures
         TOKEN_EXPIRED(EventCategory.SEMANTIC_ISSUES),

@@ -24,6 +24,7 @@ import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.jwks.key.JwkKeyHandler;
 import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
+import org.jspecify.annotations.Nullable;
 
 import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
@@ -222,11 +223,12 @@ public class JweDecryptor {
             // a non-empty ECDH-ES Encrypted Key, key / IV length, decompression) are logged and
             // counted here, exactly once, and rethrown unchanged. Every message that embeds header
             // text is sanitized where it is built.
-            reporter.report(JWTValidationLogMessages.WARN.JWE_DECRYPTION_FAILED, e.getEventType(), e.getMessage());
+            reporter.report(JWTValidationLogMessages.WARN.JWE_DECRYPTION_FAILED, e.getEventType(),
+                    sanitizeMessage(e.getMessage()));
             throw e;
         } catch (GeneralSecurityException | IllegalArgumentException e) {
             reporter.report(JWTValidationLogMessages.WARN.JWE_DECRYPTION_FAILED,
-                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED, e.getMessage());
+                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED, sanitizeMessage(e.getMessage()));
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
                     "JWE decryption failed",
@@ -256,6 +258,23 @@ public class JweDecryptor {
                     SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
                     "JWE compression is disabled");
         }
+    }
+
+    /**
+     * Neutralises an exception message before it reaches a log line (CWE-117, ADR-0022). The
+     * messages built in this class sanitise the header text they embed; a message of the JCA or of
+     * a called method is not known to, so every message passes here. Unsafe characters become
+     * {@code '?'}, which leaves a message that is already sanitised unchanged.
+     *
+     * @param message the exception message, may be {@code null}
+     * @return the sanitised message, or {@code "<none>"} for {@code null}
+     */
+    static String sanitizeMessage(@Nullable String message) {
+        if (message == null) {
+            return "<none>";
+        }
+        return ErrorTextSanitizer.sanitize(message, '?', ErrorTextSanitizer.MAX_LENGTH,
+                ErrorTextSanitizer.TRUNCATION_MARKER);
     }
 
     /**

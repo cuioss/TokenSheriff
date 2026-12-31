@@ -99,6 +99,17 @@ public final class TransportLogMessages {
                 .identifier(168)
                 .template("SSRF egress guard blocked well-known discovery fetch: %s")
                 .build();
+
+        /**
+         * Logged once by {@code HttpJwksLoaderConfig.HttpJwksLoaderConfigBuilder#build()} when the
+         * refresh interval is 0. The argument is the host of the configured JWKS or discovery
+         * endpoint. With this setting the keys of the first load are never fetched again.
+         */
+        public static final LogRecord JWKS_REFRESH_SWITCHED_OFF = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(178)
+                .template("JWKS refresh is switched off for the key source on host '%s' (refreshIntervalSeconds is 0): the keys of the first load are never fetched again, so a rotated key is not found and a withdrawn key stays trusted")
+                .build();
     }
 
     /**

@@ -17,7 +17,9 @@ package de.cuioss.sheriff.token.commons.transport;
 
 import de.cuioss.http.client.adapter.RetryConfig;
 import de.cuioss.http.client.handler.HttpHandler;
+import de.cuioss.http.client.handler.RedirectPolicy;
 import de.cuioss.http.client.handler.SecureSSLContextProvider;
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.tools.base.Preconditions;
 import de.cuioss.tools.logging.CuiLogger;
 import lombok.EqualsAndHashCode;
@@ -32,7 +34,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
 /**
@@ -169,18 +170,16 @@ public class HttpJwksLoaderConfig {
     private final RetryConfig retryConfig;
 
     /**
-     * The ScheduledExecutorService used for background refresh operations.
-     * Can be null if no background refresh is needed.
+     * The executor the caller supplied for background refresh operations, {@code null} if the caller
+     * supplied none. The configuration creates no executor of its own: a loader built from a
+     * configuration without one creates, owns and shuts down its own, so that closing one loader never
+     * stops the refresh of another loader of the same configuration. A caller-supplied executor is
+     * shared by every loader of this configuration and of its
+     * {@linkplain #withIssuerIdentifier(String) copies}, and no loader shuts it down.
      */
     @Getter
     @EqualsAndHashCode.Exclude
-    private final ScheduledExecutorService scheduledExecutorService;
-
-    /**
-     * Whether this config owns the executor (auto-created) and should shut it down on close.
-     */
-    @Getter
-    private final boolean ownsExecutor;
+    private final @Nullable ScheduledExecutorService scheduledExecutorService;
 
     /**
      * The issuer identifier for this JWKS configuration.
@@ -217,7 +216,6 @@ public class HttpJwksLoaderConfig {
      * well-known discovery parsing.
      */
     @Getter
-    @EqualsAndHashCode.Exclude
     private final ParserConfig parserConfig;
 
     /**
@@ -227,7 +225,6 @@ public class HttpJwksLoaderConfig {
      * {@link HttpJwksLoaderConfigBuilder#allowLoopbackEgress(boolean)} knob.
      */
     @Getter
-    @EqualsAndHashCode.Exclude
     private final EgressPolicy egressPolicy;
 
     /**
@@ -236,7 +233,6 @@ public class HttpJwksLoaderConfig {
      * to inherit.
      */
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private final CleartextEndpoints.TlsSettings tlsSettings;
 
     /**
@@ -257,13 +253,28 @@ public class HttpJwksLoaderConfig {
      */
     private final boolean initialLoadRetry;
 
+    /**
+     * The endpoint this configuration loads from, for {@code equals} and {@code hashCode}: the key
+     * set endpoint of a direct configuration, the discovery endpoint otherwise. The handlers
+     * themselves stay out of the comparison, as they hold the HTTP client.
+     */
+    @EqualsAndHashCode.Include
+    private URI configuredEndpoint() {
+        return httpHandler != null ? httpHandler.getUri() : wellKnownConfig.getHttpHandler().getUri();
+    }
+
+    /** Whether the endpoint is a discovery endpoint: the same URI as a key set endpoint is another configuration. */
+    @EqualsAndHashCode.Include
+    private boolean discovery() {
+        return httpHandler == null;
+    }
+
     @SuppressWarnings("java:S107") // ok for builder
     private HttpJwksLoaderConfig(int refreshIntervalSeconds,
             HttpHandler httpHandler,
             WellKnownConfig wellKnownConfig,
             RetryConfig retryConfig,
-            ScheduledExecutorService scheduledExecutorService,
-            boolean ownsExecutor,
+            @Nullable ScheduledExecutorService scheduledExecutorService,
             String issuerIdentifier,
             Duration keyRotationGracePeriod,
             int maxRetiredKeySets,
@@ -278,7 +289,6 @@ public class HttpJwksLoaderConfig {
         this.wellKnownConfig = wellKnownConfig;
         this.retryConfig = retryConfig;
         this.scheduledExecutorService = scheduledExecutorService;
-        this.ownsExecutor = ownsExecutor;
         this.issuerIdentifier = issuerIdentifier;
         this.keyRotationGracePeriod = keyRotationGracePeriod;
         this.maxRetiredKeySets = maxRetiredKeySets;
@@ -382,22 +392,26 @@ public class HttpJwksLoaderConfig {
                 tlsSettings).build();
 
         // Emit the insecure-HTTP warning for JWKS URLs discovered via well-known lookup,
-        // mirroring the direct-configuration path in build().
+        // mirroring the direct-configuration path in build(). The URL is the advertised jwks_uri,
+        // which is remote document content: only its host is written, sanitised, so neither its
+        // path nor its query reaches the log (CWE-117, ADR-0022).
         if ("http".equalsIgnoreCase(handler.getUri().getScheme())) {
-            LOGGER.warn(TransportLogMessages.WARN.INSECURE_HTTP_JWKS, handler.getUri().toString());
+            LOGGER.warn(TransportLogMessages.WARN.INSECURE_HTTP_JWKS,
+                    ErrorTextSanitizer.sanitize(String.valueOf(handler.getUri().getHost())));
         }
         return handler;
     }
 
     /**
      * Determines if background refresh is enabled based on configuration.
-     * Background refresh is enabled when both a ScheduledExecutorService is configured
-     * and the refresh interval is greater than 0.
+     * Background refresh is enabled when the refresh interval is greater than 0. The executor it runs
+     * on is the {@linkplain #getScheduledExecutorService() caller-supplied} one, or one the loader
+     * creates and owns.
      *
      * @return true if background refresh should be enabled, false otherwise
      */
     public boolean isBackgroundRefreshEnabled() {
-        return scheduledExecutorService != null && refreshIntervalSeconds > 0;
+        return refreshIntervalSeconds > 0;
     }
 
     /**
@@ -415,10 +429,13 @@ public class HttpJwksLoaderConfig {
      * Creates a copy of this configuration that carries the given issuer identifier.
      * <p>
      * Every other setting is copied unchanged: the copy shares the HTTP handler, the
-     * {@link WellKnownConfig}, the retry configuration, the scheduled executor (together with its
-     * ownership flag), the parser configuration, the egress policy and the TLS settings of this
+     * {@link WellKnownConfig}, the retry configuration, a caller-supplied scheduled executor, the parser
+     * configuration, the egress policy and the TLS settings of this
      * instance, as are the maximum staleness, the unknown-{@code kid} refresh window and the initial-load
-     * retry setting. {@code IssuerConfig} uses this method to propagate its
+     * retry setting. What a shared configuration means for its loaders: they share the HTTP handler and
+     * a caller-supplied executor, and nothing else. Each loader keeps its own keys and status, and a
+     * loader of a configuration without a caller-supplied executor refreshes on an executor of its own,
+     * so closing one loader leaves the others refreshing. {@code IssuerConfig} uses this method to propagate its
      * identifier into the loader configuration, so that the issuer advertised by a discovery document is
      * always compared with it.
      *
@@ -435,7 +452,6 @@ public class HttpJwksLoaderConfig {
                 wellKnownConfig,
                 retryConfig,
                 scheduledExecutorService,
-                ownsExecutor,
                 issuerIdentifier,
                 keyRotationGracePeriod,
                 maxRetiredKeySets,
@@ -521,6 +537,10 @@ public class HttpJwksLoaderConfig {
             // (WellKnownConfig) so the JWKS fetch does not silently inherit cui-http's laxer 10s/10s
             // defaults (M8). A later connectTimeoutSeconds()/readTimeoutSeconds() call overrides these.
             this.httpHandlerBuilder = HttpHandler.builder()
+                    // A redirect is followed within the origin of the configured endpoint only. That is
+                    // the default of the HTTP library as well; it is set here so that the refusal of a
+                    // redirect to another origin does not depend on that default (COMMONS-3)
+                    .redirectPolicy(RedirectPolicy.sameOrigin())
                     .connectionTimeoutSeconds(DEFAULT_CONNECT_TIMEOUT_SECONDS)
                     .readTimeoutSeconds(DEFAULT_READ_TIMEOUT_SECONDS);
         }
@@ -790,7 +810,12 @@ public class HttpJwksLoaderConfig {
         /**
          * Sets the refresh interval in seconds.
          * <p>
-         * If set to 0, no time-based caching will be used. It defaults to 10 minutes (600 seconds).
+         * It defaults to 10 minutes (600 seconds). A value of 0 switches the background refresh off for
+         * good: the keys of the first load are used for as long as the loader lives and are never
+         * fetched again, so a rotated key is not found and a withdrawn key stays trusted. A first load
+         * that fails is not repeated either, and the loader ends in {@link LoaderStatus#ERROR}.
+         * {@link #build()} logs {@code TokenSheriff-178} ({@code JWKS_REFRESH_SWITCHED_OFF}) for such a
+         * configuration.
          * </p>
          *
          * @param refreshIntervalSeconds the refresh interval in seconds
@@ -877,6 +902,10 @@ public class HttpJwksLoaderConfig {
 
         /**
          * Sets the ScheduledExecutorService for background refresh operations.
+         * <p>
+         * Optional. Without it every loader creates one daemon thread of its own for its refresh and
+         * releases it in {@code close()}. An executor set here is shared by every loader built from the
+         * configuration and its copies; no loader shuts it down, its lifecycle is the caller's.
          * <p>
          * <strong>Requirement on a caller-supplied executor:</strong> it must run or reject every task it
          * accepts. The loader serialises its periodic refresh, the initial-load retries and the
@@ -1055,18 +1084,18 @@ public class HttpJwksLoaderConfig {
                                 + "Either configure a positive refresh interval or drop maxStaleness(...).");
             }
 
-            // Both opt-ins run on the background refresh executor; without a refresh they could never
-            // run, so the settings would be silently inert.
+            // Both opt-ins belong to the background refresh; without one they would never run, so the
+            // settings would be silently inert.
             if (unknownKidRefreshWindow != null && refreshIntervalSeconds == 0) {
                 throw new IllegalArgumentException(
                         "HttpJwksLoaderConfigBuilder: unknownKidRefreshWindow(...) cannot be combined with refreshIntervalSeconds(0). "
-                                + "The unknown-kid fetch runs on the background refresh executor, which refreshIntervalSeconds(0) disables. "
+                                + "The unknown-kid fetch belongs to the background refresh, which refreshIntervalSeconds(0) switches off. "
                                 + "Either configure a positive refresh interval or drop unknownKidRefreshWindow(...).");
             }
             if (initialLoadRetry && refreshIntervalSeconds == 0) {
                 throw new IllegalArgumentException(
                         "HttpJwksLoaderConfigBuilder: initialLoadRetry(true) cannot be combined with refreshIntervalSeconds(0). "
-                                + "The retries run on the background refresh executor, which refreshIntervalSeconds(0) disables. "
+                                + "The retries belong to the background refresh, which refreshIntervalSeconds(0) switches off. "
                                 + "Either configure a positive refresh interval or drop initialLoadRetry(true).");
             }
 
@@ -1132,17 +1161,13 @@ public class HttpJwksLoaderConfig {
                 }
             }
 
-            // Create default ScheduledExecutorService if not provided and refresh interval > 0
-            ScheduledExecutorService executor = this.scheduledExecutorService;
-            boolean executorOwned = false;
-            if (executor == null && refreshIntervalSeconds > 0) {
-                String hostName = jwksHttpHandler != null ? jwksHttpHandler.getUri().getHost() : "wellknown";
-                executor = Executors.newScheduledThreadPool(1, r -> {
-                    Thread t = new Thread(r, "jwks-refresh-" + hostName);
-                    t.setDaemon(true);
-                    return t;
-                });
-                executorOwned = true;
+            if (refreshIntervalSeconds == 0) {
+                // The host is configured, not received; it is escaped all the same, as every logged text is
+                URI endpoint = jwksHttpHandler != null
+                        ? jwksHttpHandler.getUri()
+                        : configuredWellKnownConfig.getHttpHandler().getUri();
+                LOGGER.warn(TransportLogMessages.WARN.JWKS_REFRESH_SWITCHED_OFF,
+                        ErrorTextSanitizer.sanitize(String.valueOf(endpoint.getHost())));
             }
 
             // Validate issuer requirement
@@ -1166,8 +1191,7 @@ public class HttpJwksLoaderConfig {
                     jwksHttpHandler,
                     configuredWellKnownConfig,
                     retryConfig,
-                    executor,
-                    executorOwned,
+                    scheduledExecutorService,
                     issuerIdentifier,
                     keyRotationGracePeriod,
                     maxRetiredKeySets,

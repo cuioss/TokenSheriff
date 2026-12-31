@@ -230,7 +230,8 @@ public class TokenHeaderValidator {
             securityEventCounter.increment(SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM,
-                    "Unsupported algorithm: %s".formatted(algorithm.get())
+                    "Unsupported algorithm: %s".formatted(
+                            ErrorTextSanitizer.sanitize(algorithm.get(), '?', MAX_LOGGED_VALUE_LENGTH, "..."))
             );
         }
 
@@ -255,13 +256,15 @@ public class TokenHeaderValidator {
             boolean hasAny = false;
 
             if (header.getAlg().isPresent()) {
-                headerInfo.append(" alg=").append(header.alg());
+                headerInfo.append(" alg=").append(
+                        ErrorTextSanitizer.sanitize(header.alg(), '?', MAX_LOGGED_VALUE_LENGTH, "..."));
                 hasAny = true;
             }
 
             var typOpt = header.getTyp();
             if (typOpt.isPresent()) {
-                headerInfo.append(hasAny ? "," : "").append(" typ=").append(typOpt.orElse(""));
+                headerInfo.append(hasAny ? "," : "").append(" typ=").append(
+                        ErrorTextSanitizer.sanitize(typOpt.orElse(""), '?', MAX_LOGGED_VALUE_LENGTH, "..."));
                 hasAny = true;
             }
 

@@ -105,7 +105,10 @@ its broad catch is deliberate, and these are all the forms the tree holds:
 * *Release steps that must all run.* `TokenValidator` catches `Throwable` around the `Runnable`
   release steps of `close()`, so every step runs after any failure, and rethrows the last failure
   unwrapped once they have run, with each earlier distinct failure attached as suppressed. An earlier
-  failure that is the same instance as the propagated one is not attached to itself. One unit-test
+  failure that is the same instance as the propagated one is not attached to itself. Its constructor
+  follows the same rule for a construction that fails once key loading has begun: it catches
+  `Throwable`, runs the release steps and rethrows the failure as it is, with a failure of the release
+  attached as suppressed (`releaseAfter`). One unit-test
   fixture follows the same rule: `RawHttpServer.closeRecordingFailure` catches
   `IOException | RuntimeException` around each `Closeable.close()` release step of the fixture's
   `close()`, so an unchecked failure of one close is recorded instead of skipping the next step.
@@ -160,7 +163,7 @@ comment on the line directly before the `catch` — has been observed to hold: a
 committed marker was replaced by that comment, re-injected no marker anywhere in the tree. Use that
 adjacent placement for new sites. `TokenLifecycleManager`, `TokenValidatorHealthCheck`, the
 `OAuthErrorReader` site and the `ProviderAnswerLimits` site use it; the other catch-position instances (`TokenBuilder`,
-`HttpJwksLoader` and both `TokenValidator` sites) place explanatory comment lines between the
+`HttpJwksLoader` and the `TokenValidator` sites) place explanatory comment lines between the
 directive and the `catch`, and whether the recipe honors that form is not recorded. Class-level and method-level suppression of
 `InvalidExceptionUsageRecipe` were never tested, so they are *untested, not refuted*. Treat that
 as a known gap for a future investigation, not as a finding. Two live markers already sit in those

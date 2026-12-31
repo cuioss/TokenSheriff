@@ -46,7 +46,8 @@ TLS paths are held to the requirements below.
 | HTTPS-only scheme restriction (unless the cleartext opt-in of COMMONS-2 is set) and a
   host-address egress policy (`EgressPolicy`) that refuses loopback, link-local (cloud
   metadata), site-local, unique-local, carrier-grade NAT, wildcard, broadcast and multicast
-  addresses by default. Two independent instances apply it: the validation side's, on the
+  addresses by default, the reserved and protocol ranges and the Azure platform address named in
+  COMMONS-3, an IPv6 address that carries one of them (NAT64, 6to4, IPv4-compatible) and the local-use NAT64 prefix. Two independent instances apply it: the validation side's, on the
   well-known discovery and JWKS fetches (per issuer), and the client engine's own, on every
   discovery and back-channel call (discovery, token, PAR, userinfo, revocation), checked on the
   URL actually contacted after the back-channel origin rewrite. The client back channel also
@@ -84,10 +85,10 @@ TLS paths are held to the requirements below.
   returns a multi-gigabyte body or trickles bytes to exhaust memory / threads.
 | Connect/read timeouts, response-size limits, and bounded retry/backoff on every fetch;
   no unbounded buffering. The read timeout bounds the wait until the response headers arrive, so a
-  host that never answers is cut off. Whether it also covers the body depends on the JDK. On the client's
-  back channel a deadline ends the whole exchange; in a validation-side fetch a body
-  stalled after the headers can keep the calling thread waiting — an accepted limit; on every JDK the
-  body is bounded in size by the response-size limit, and the mitigation relies on that size bound
+  host that never answers is cut off. Whether it also covers the body depends on the JDK. A deadline
+  therefore ends the whole exchange, on the client's back channel and in the discovery and JWKS fetches
+  of the validation side: a body stalled after the headers is cancelled and counts as a failed load. On
+  every JDK the body is also bounded in size by the response-size limit
   (xref:specification/transport.adoc#resilience_bounds[Transport spec]).
 | https://www.rfc-editor.org/rfc/rfc9700[RFC 9700 §4], https://www.rfc-editor.org/rfc/rfc7230[RFC 7230]
 | xref:requirements.adoc#COMMONS-4[COMMONS-4]
@@ -118,6 +119,17 @@ The transport controls above leave these residual exposures, recorded here rathe
   side has its own per-issuer settings. The policy also resolves the host immediately before the
   fetch, and the HTTP client resolves it again when it connects, so a DNS answer that changes in
   between (DNS rebinding) is not seen.
+* *Behind an outbound proxy the egress policy does not see the target.* When the Java process sends
+  its requests through an HTTP proxy, the proxy resolves the host and opens the connection. The
+  policy still judges the addresses the process resolves, which are not the ones reached, and a
+  host the process cannot resolve passes the policy and is fetched by the proxy all the same. With
+  a proxy, the proxy has to filter the targets (xref:requirements.adoc#COMMONS-3[COMMONS-3]); the
+  library has no setting for it.
+* *Tunnelled and self-chosen translated addresses are judged as IPv6 addresses.* The policy reads
+  the IPv4 address out of the NAT64 well-known prefix, a 6to4, an IPv4-translated and an
+  IPv4-compatible address. A Teredo or ISATAP address and an address in a NAT64 prefix a network
+  chose for itself pass as the IPv6 addresses they are; they reach an IPv4 address only through a
+  tunnel interface or a translator of that network.
 
 * *A deployment that opts out of hostname verification accepts a narrowed T-TLS mitigation.*
   Hostname matching is the one qualified part of certificate validation under
@@ -151,10 +163,10 @@ spec]):
 |===
 | Threat | Adversarial dispatcher behaviour
 
-| T-SSRF | Discovery / JWKS dispatchers advertise redirect or internal-range URLs on the validation side; on the client, `BackChannelEgressPolicyTest` maps the mock server onto a disallowed address for each endpoint kind (discovery, token, PAR, userinfo, revocation) and proves it is never contacted.
+| T-SSRF | On the validation side `StallingKeyServer` answers a key set and a discovery request with a redirect to a second server (`HttpJwksLoaderContractTest`), and `EgressPolicyTest` resolves a host to each internal, special-purpose and translated address; on the client, `BackChannelEgressPolicyTest` maps the mock server onto a disallowed address for each endpoint kind (discovery, token, PAR, userinfo, revocation) and proves it is never contacted.
 | T-DISCOVERY | Discovery dispatcher advertises a mismatched `issuer` / attacker `jwks_uri`.
 | T-TLS | Endpoint offered over plain HTTP / with a downgrade is rejected by default, and the client refuses a non-`https` endpoint advertised by an `https` issuer. Coverage is for the default posture (cleartext not allowed, hostname verification ON); the relaxed postures are not exercised adversarially.
-| T-DOS | Dispatchers emit oversized / slow-drip bodies.
+| T-DOS | `StallingKeyServer` sends the headers and then stalls the body (`HttpJwksLoaderExchangeDeadlineTest`); `AdversarialResponses` and `HttpJwksLoaderParserConfigReachTest` serve documents above a limit.
 | T-LEAK | Edge tests assert problem+json carries no stack trace / internal identifier.
 |===
 

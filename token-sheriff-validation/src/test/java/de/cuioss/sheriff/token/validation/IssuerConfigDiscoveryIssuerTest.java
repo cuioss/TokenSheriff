@@ -30,8 +30,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -137,6 +140,31 @@ class IssuerConfigDiscoveryIssuerTest {
                 () -> assertEquals(LoaderStatus.OK, status),
                 () -> assertFalse(loader.getKeyIds().isEmpty(), "keys must be loaded"),
                 () -> assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.ISSUER_MISMATCH)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"LONGER_PATH", "PREFIX", "OTHER_CASE", "TWO_TRAILING_SLASHES", "OTHER_PATH"})
+    @DisplayName("Should load no keys when the configured identifier is a near miss of the advertised issuer")
+    void shouldRejectNearMissOfTheAdvertisedIssuer(String nearMiss) {
+        wellKnownDispatcher.returnDefault();
+        String configured = switch (nearMiss) {
+            case "LONGER_PATH" -> advertisedIssuer + "/realms/main";
+            // one character short: the advertised issuer starts with the configured one
+            case "PREFIX" -> advertisedIssuer.substring(0, advertisedIssuer.length() - 1);
+            case "OTHER_CASE" -> advertisedIssuer.toUpperCase(Locale.ROOT);
+            case "TWO_TRAILING_SLASHES" -> advertisedIssuer + "//";
+            default -> advertisedIssuer.replace("://", "://other.") + "/x";
+        };
+        assertNotEquals(advertisedIssuer, configured, "the case must differ from the advertised issuer");
+        JwksLoader loader = buildLoaderWithIdentifierOnlyOnIssuerConfig(configured);
+
+        LoaderStatus status = loader.initJWKSLoader(securityEventCounter).join();
+
+        assertAll("the comparison is exact but for one trailing slash",
+                () -> assertEquals(LoaderStatus.ERROR, status),
+                () -> assertTrue(loader.getKeyIds().isEmpty(), "no keys may be loaded"),
+                () -> assertEquals(1, securityEventCounter.getCount(SecurityEventCounter.EventType.ISSUER_MISMATCH)),
+                () -> assertEquals(0, jwksDispatcher.getCallCounter(), "the advertised jwks_uri must never be fetched"));
     }
 
     private JwksLoader buildLoaderWithIdentifierOnlyOnIssuerConfig(String issuerIdentifier) {

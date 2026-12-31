@@ -60,8 +60,8 @@ public class KeycloakDefaultGroupsMapper implements ClaimMapper {
 
     @Override
     public ClaimValue map(MapRepresentation mapRepresentation, String claimName) {
+        // No claim value is logged, at no level: the payload is token content (ADR-0022)
         LOGGER.debug("KeycloakDefaultGroupsMapper.map called for claim: %s", claimName);
-        LOGGER.debug("Input MapRepresentation: %s", mapRepresentation);
 
         Optional<List<String>> groupsValue = mapRepresentation.getStringList(GROUPS_CLAIM);
         if (groupsValue.isEmpty()) {
@@ -71,7 +71,7 @@ public class KeycloakDefaultGroupsMapper implements ClaimMapper {
 
         List<String> groupsList = groupsValue.get();
 
-        LOGGER.debug("Successfully mapped groups: %s", groupsList);
+        LOGGER.debug("Successfully mapped %s groups", groupsList.size());
         return KeycloakMapperSupport.toListClaimValue(groupsList);
     }
 }

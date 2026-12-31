@@ -17,7 +17,6 @@ package de.cuioss.sheriff.token.validation.pipeline.validator;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.IssuerConfig;
-import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
@@ -111,11 +110,6 @@ public class TokenClaimValidator {
         this.authorizedPartyValidator = new AuthorizedPartyValidator(expectedClientId, securityEventCounter,
                 issuerConfig.isClientIdFallbackEnabled());
 
-        if ((accessTokenAudience.isEmpty() || idTokenAudience.isEmpty()) && !issuerConfig.isAudienceValidationDisabled()) {
-            LOGGER.warn(JWTValidationLogMessages.WARN.MISSING_RECOMMENDED_ELEMENT, "expectedAudience");
-            securityEventCounter.increment(SecurityEventCounter.EventType.MISSING_RECOMMENDED_ELEMENT);
-        }
-
         if (MoreCollections.isEmpty(expectedClientId)) {
             LOGGER.debug("No expectedClientId configured — azp claim validation disabled (optional per OIDC spec)");
         }
@@ -139,7 +133,8 @@ public class TokenClaimValidator {
      * @throws TokenValidationException if validation fails
      */
     public TokenContent validate(TokenContent token, ValidationContext context) {
-        LOGGER.trace("Validating token: %s", token);
+        // The type only: the claims are token content and are logged at no level (ADR-0022)
+        LOGGER.trace("Validating a token of type %s", token.getTokenType());
         // Before the mandatory claims, so that a claim the issuer requires of an access token is reported as
         // such, also when it is one of the claims every token must carry
         accessTokenRequiredClaimsValidator.validateRequiredClaims(token);
