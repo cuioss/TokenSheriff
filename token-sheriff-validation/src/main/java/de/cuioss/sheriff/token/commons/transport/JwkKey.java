@@ -16,11 +16,14 @@
 package de.cuioss.sheriff.token.commons.transport;
 
 import com.dslplatform.json.CompiledJson;
+import com.dslplatform.json.JsonAttribute;
 import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.tools.logging.CuiLogger;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigInteger;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -38,6 +41,9 @@ import java.util.regex.Pattern;
  * OKP keys have: kty, kid, alg, crv (curve), x (the public key bytes, read with
  * {@link #getXCoordinateAsBytes()})
  * <p>
+ * {@code use} and {@code key_ops} say what a key is published for, see {@link #isForSignatureVerification()}.
+ * Private members are not read: {@link #hasPrivateMember()} tells that one was there.
+ * <p>
  * The kty field is nullable to support permissive JSON parsing - business rule
  * validation should happen later in the validation chain.
  * 
@@ -53,7 +59,12 @@ String n,     // RSA modulus (Base64url-encoded, RSA only)
 String e,     // RSA exponent (Base64url-encoded, RSA only)
 String crv,   // Curve: "P-256", "P-384", "P-521" for EC, "Ed25519", "Ed448" for OKP
 String x,     // EC x coordinate or OKP public key (Base64url-encoded)
-String y      // EC y coordinate (Base64url-encoded, EC only)
+String y,     // EC y coordinate (Base64url-encoded, EC only)
+@Nullable String use,  // Intended use: "sig" or "enc" (RFC 7517 section 4.2, optional)
+@JsonAttribute(name = "key_ops")
+@Nullable List<String> keyOps,  // Permitted operations, such as "verify" (RFC 7517 section 4.3, optional)
+@JsonAttribute(name = "d", alternativeNames = {"p", "q", "dp", "dq", "qi", "oth", "k"}, converter = JwkPrivateMemberConverter.class)
+@Nullable Boolean privateMember  // TRUE when one of PRIVATE_MEMBERS was there; the value is not kept
 ) {
 
     /**
@@ -62,6 +73,9 @@ String y      // EC y coordinate (Base64url-encoded, EC only)
      */
     public static final Set<String> PRIVATE_MEMBERS = Set.of("d", "p", "q", "dp", "dq", "qi", "oth", "k");
 
+    private static final String USE_SIGNATURE = "sig";
+    private static final String OPERATION_VERIFY = "verify";
+
     private static final Pattern BASE64_URL_PATTERN = Pattern.compile("^[A-Za-z0-9\\-_]*=*$");
     private static final CuiLogger LOGGER = new CuiLogger(JwkKey.class);
     /**
@@ -69,6 +83,43 @@ String y      // EC y coordinate (Base64url-encoded, EC only)
      */
     static final int MAX_LOGGED_VALUE_LENGTH = 64;
 
+
+    /**
+     * Creates a key that says nothing about its use and was read without a private member.
+     *
+     * @param kty the key type
+     * @param kid the key ID, may be {@code null}
+     * @param alg the algorithm, may be {@code null}
+     * @param n   the RSA modulus, Base64url-encoded
+     * @param e   the RSA exponent, Base64url-encoded
+     * @param crv the curve of an EC or OKP key
+     * @param x   the EC x coordinate or the OKP public key, Base64url-encoded
+     * @param y   the EC y coordinate, Base64url-encoded
+     */
+    @SuppressWarnings("java:S107") // the members of a JWK
+    public JwkKey(String kty, String kid, String alg, String n, String e, String crv, String x, String y) {
+        this(kty, kid, alg, n, e, crv, x, y, null, null, null);
+    }
+
+    /**
+     * Tells whether the key may verify signatures as far as it says itself: {@code use} is absent or
+     * {@code sig}, and {@code key_ops} is absent or holds {@code verify}.
+     *
+     * @return {@code false} when the key is published for another purpose
+     */
+    public boolean isForSignatureVerification() {
+        return (use == null || USE_SIGNATURE.equals(use))
+                && (keyOps == null || keyOps.contains(OPERATION_VERIFY));
+    }
+
+    /**
+     * Tells whether the JSON this key was read from held one of {@link #PRIVATE_MEMBERS}.
+     *
+     * @return {@code true} when private or symmetric key material was published with the key
+     */
+    public boolean hasPrivateMember() {
+        return Boolean.TRUE.equals(privateMember);
+    }
 
     /**
      * Gets the key ID as Optional.

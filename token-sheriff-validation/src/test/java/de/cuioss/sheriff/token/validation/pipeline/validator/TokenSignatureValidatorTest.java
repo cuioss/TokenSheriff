@@ -40,12 +40,14 @@ import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.SignatureAlgorithm;
 import lombok.NonNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -395,54 +397,48 @@ class TokenSignatureValidatorTest {
         return modifiedHeader + "." + parts[1] + "." + parts[2];
     }
 
-    @Test
-    @DisplayName("Should accept RS384 token for RSA key whose JWKS entry omits alg (defaulted RS256)")
-    void shouldAcceptRsaFamilyTokenForKeyWithoutAlg() {
-        // JWKS for the RS384 default key, with the alg member stripped: KeyProcessor
-        // defaults such RSA keys to RS256. The RSA key material can still verify RS384.
+    @ParameterizedTest
+    @ValueSource(strings = {"RS256", "RS384", "PS256"})
+    @DisplayName("Should accept every RSA algorithm for an RSA key whose JWKS entry omits alg")
+    void shouldAcceptRsaFamilyTokenForKeyWithoutAlg(String tokenAlgorithm) {
         String jwks = InMemoryJWKSFactory.createDefaultJwks(InMemoryKeyMaterialHandler.Algorithm.RS384)
                 .replace(",\"alg\":\"RS384\"", "");
         assertFalse(jwks.contains("RS384"), "alg member should be stripped from JWKS");
-
-        String token = Jwts.builder()
-                .header().keyId(InMemoryJWKSFactory.DEFAULT_KEY_ID).and()
-                .issuer("test-issuer").subject("test-subject")
-                .expiration(Date.from(Instant.now().plusSeconds(300)))
-                .signWith(InMemoryKeyMaterialHandler.getDefaultPrivateKey(
-                        InMemoryKeyMaterialHandler.Algorithm.RS384), Jwts.SIG.RS384)
-                .compact();
-
-        DecodedJwt decodedJwt = jwtParser.decode(token);
-        JwksLoader jwksLoader = JwksLoaderFactory.createInMemoryLoader(jwks);
-        jwksLoader.initJWKSLoader(securityEventCounter);
-        TokenSignatureValidator validator = new TokenSignatureValidator(jwksLoader, securityEventCounter,
-                new SignatureTemplateManager(new SignatureAlgorithmPreferences()));
+        DecodedJwt decodedJwt = rsaToken(tokenAlgorithm);
+        TokenSignatureValidator validator = validatorFor(jwks);
 
         assertDoesNotThrow(() -> validator.validateSignature(decodedJwt),
                 "RSA-family token must be accepted for RSA key without explicit alg");
     }
 
-    @Test
-    @DisplayName("Should accept PS256 token for RSA key labeled RS384 (same RSA family)")
-    void shouldAcceptCrossAlgorithmWithinRsaFamily() {
-        String jwks = InMemoryJWKSFactory.createDefaultJwks(InMemoryKeyMaterialHandler.Algorithm.RS384);
+    @ParameterizedTest
+    @ValueSource(strings = {"RS256", "RS512", "PS256", "PS384"})
+    @DisplayName("Should refuse another RSA algorithm than the one the JWKS entry names")
+    void shouldRefuseOtherAlgorithmThanTheKeyNames(String tokenAlgorithm) {
+        DecodedJwt decodedJwt = rsaToken(tokenAlgorithm);
+        TokenSignatureValidator validator = validatorFor(
+                InMemoryJWKSFactory.createDefaultJwks(InMemoryKeyMaterialHandler.Algorithm.RS384));
 
-        String token = Jwts.builder()
+        var refusal = assertThrows(TokenValidationException.class, () -> validator.validateSignature(decodedJwt));
+
+        assertEquals(SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM, refusal.getEventType());
+    }
+
+    private TokenSignatureValidator validatorFor(String jwks) {
+        JwksLoader jwksLoader = JwksLoaderFactory.createInMemoryLoader(jwks);
+        jwksLoader.initJWKSLoader(securityEventCounter);
+        return new TokenSignatureValidator(jwksLoader, securityEventCounter,
+                new SignatureTemplateManager(new SignatureAlgorithmPreferences()));
+    }
+
+    private DecodedJwt rsaToken(String algorithm) {
+        return jwtParser.decode(Jwts.builder()
                 .header().keyId(InMemoryJWKSFactory.DEFAULT_KEY_ID).and()
                 .issuer("test-issuer").subject("test-subject")
                 .expiration(Date.from(Instant.now().plusSeconds(300)))
-                .signWith(InMemoryKeyMaterialHandler.getDefaultPrivateKey(
-                        InMemoryKeyMaterialHandler.Algorithm.RS384), Jwts.SIG.PS256)
-                .compact();
-
-        DecodedJwt decodedJwt = jwtParser.decode(token);
-        JwksLoader jwksLoader = JwksLoaderFactory.createInMemoryLoader(jwks);
-        jwksLoader.initJWKSLoader(securityEventCounter);
-        TokenSignatureValidator validator = new TokenSignatureValidator(jwksLoader, securityEventCounter,
-                new SignatureTemplateManager(new SignatureAlgorithmPreferences()));
-
-        assertDoesNotThrow(() -> validator.validateSignature(decodedJwt),
-                "PS256 token must be accepted for RS384-labeled RSA key");
+                .signWith(InMemoryKeyMaterialHandler.getDefaultPrivateKey(InMemoryKeyMaterialHandler.Algorithm.RS384),
+                        (SignatureAlgorithm) Jwts.SIG.get().forKey(algorithm))
+                .compact());
     }
 
     /**

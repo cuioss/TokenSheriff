@@ -653,6 +653,17 @@ public final class JWTValidationLogMessages {
                 .template("Access token names no usable confirmation key: %s")
                 .build();
 
+        /**
+         * A key of a key set was published with a private member, as {@code d}. The key stays usable, but
+         * whoever reads the key set can sign tokens with it. The argument is the sanitised key id, never the
+         * value.
+         */
+        public static final LogRecord JWK_PRIVATE_MEMBER_PUBLISHED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(185)
+                .template("The key set publishes private key material with the key ID: %s. Replace this key at the issuer")
+                .build();
+
     }
 
 }

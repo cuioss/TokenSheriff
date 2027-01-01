@@ -50,7 +50,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-10 |JWKS |Key id '%s' is unknown for issuer %s, scheduled one background JWKS refresh |Logged when the opt-in `unknownKidRefreshWindow` is configured and a key lookup for a key id that is in neither the installed nor a retired key set claims the window: one background JWKS fetch is scheduled and the lookup itself still misses. At most one such fetch runs per window and per loader; lookups that find the window or the fetch already claimed log at DEBUG only. The key id comes from the token header and is sanitised before it is logged
 |===
 
-== WARN Level (100-184; identifiers 112 and 156 are retired)
+== WARN Level (100-185; identifiers 112 and 156 are retired)
 
 [cols="1,1,2,2", options="header"]
 |===
@@ -136,6 +136,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-182 |TOKEN |Failed to validate the token signature: %s |Logged when the signature of a token is refused: it does not verify, its bytes cannot be decoded, or the verifier failed. The token is refused and `SIGNATURE_VALIDATION_FAILED` is counted, or `UNSUPPORTED_ALGORITHM` when no verifier exists for the algorithm. The record replaces `TokenSheriff-200`, which was listed under ERROR and logged at WARN
 |TokenSheriff-183 |DPOP |Access token is bound by a confirmation method (cnf) that is not checked: %s |Logged when DPoP validation reads an access token whose `cnf` claim names a confirmation method other than `jkt`, as `x5t#S256` of a certificate-bound token (RFC 8705). The library does not check that method: the token is judged as one without a `cnf.jkt` claim. The argument names the members of `cnf`, sanitised, never their values
 |TokenSheriff-184 |DPOP |Access token names no usable confirmation key: %s |Logged when the `cnf` claim of an access token cannot be read as a binding, as a `jkt` that is not a string. The token is refused, and never treated as a bearer token
+|TokenSheriff-185 |JWKS |The key set publishes private key material with the key ID: %s. Replace this key at the issuer |Logged when a JWK of a key set holds a private member (`d`, `p`, `q`, `dp`, `dq`, `qi`, `oth` or `k`), once for the key each time the key set is parsed. Whoever reads the key set can sign tokens with such a key. The key stays usable, and the value is neither kept nor logged
 |TokenSheriff-176 |Audience |IssuerConfig for issuer '%s' has audienceValidationDisabled=true and expects no audience of %s: their audience is not checked, although %s is set for the other kind |Logged each time an `IssuerConfig` is built with `audienceValidationDisabled(true)`, the audience list of one kind of token and neither a list of the other kind nor `expectedAudience`. The second parameter names the kind whose audience is not checked, `access tokens` or `ID tokens`, the third the list that is set (xref:validation/requirements.adoc#VALIDATION-8.8[VALIDATION-8.8])
 |===
 
