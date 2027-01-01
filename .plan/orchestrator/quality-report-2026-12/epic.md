@@ -193,6 +193,9 @@ Rules of the epic, set by the operator on 2026-12-25:
   ledger has landed. Staged as PLAN-15. One is open: #1118 (`dsl-json` 2.2.0), red in one test that rests on a defect of 2.1.0.
 - 2027-01-01 — PLAN-14 holds three unrelated small topics in one pull request. That is an exception to "one topic of one artifact", made by
   the operator's answers of 2026-12-31 and 2027-01-01. PLAN-13 waits for PLAN-15.
+- 2027-01-01 — The operator: PLAN-06 and PLAN-15 run; emit PLAN-09 beside them, "2 files is no problem". The two files shared with PLAN-15
+  are `token-sheriff-client/pom.xml` and `TokenResponseAdversarialTest`; one ADR is shared with PLAN-06. This makes three plans in
+  flight, once, on that word; the limit of the epic stays 2.
 
 ## Open Defects
 
