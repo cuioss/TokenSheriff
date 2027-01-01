@@ -155,6 +155,17 @@ class NonValidatingJwtParserTest {
 
             assertEquals("RS256", jwt.header().alg());
         }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "{\"\\u0061lg\":\"RS256\",\"typ\":\"JWT\"}",
+                "{\"alg\":\"none\",\"\\u0061lg\":\"RS256\",\"typ\":\"JWT\"}"})
+        @DisplayName("An alg written with an escape is the same member as a plain alg")
+        void escapedAlgShouldBeTheSameMember(String headerJson) {
+            DecodedJwt jwt = parser.decode(jwsWithHeader(headerJson));
+
+            assertEquals("RS256", jwt.header().alg());
+        }
     }
 
     @Nested
