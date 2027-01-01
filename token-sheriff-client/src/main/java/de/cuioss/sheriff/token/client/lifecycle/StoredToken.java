@@ -263,7 +263,7 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(identifying.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest, 0, 4);
-        } catch (NoSuchAlgorithmException e) {
+        } catch (NoSuchAlgorithmException _) {
             return "********";
         }
     }

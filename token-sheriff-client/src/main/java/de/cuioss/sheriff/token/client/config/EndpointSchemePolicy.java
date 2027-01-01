@@ -83,7 +83,7 @@ public final class EndpointSchemePolicy {
         URI uri;
         try {
             uri = URI.create(endpoint);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             // The cause is deliberately dropped: its message embeds the raw, untrusted endpoint.
             throw new ClientProtocolException(endpointLabel + " is not a valid URL");
         }

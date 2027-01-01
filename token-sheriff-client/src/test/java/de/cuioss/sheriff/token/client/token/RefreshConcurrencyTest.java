@@ -68,9 +68,9 @@ class RefreshConcurrencyTest {
                         startGate.await();
                         family.rotate(initial, candidate);
                         successes.incrementAndGet();
-                    } catch (ClientProtocolException reuse) {
+                    } catch (ClientProtocolException _) {
                         reuseRejections.incrementAndGet();
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     } finally {
                         doneGate.countDown();
