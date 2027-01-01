@@ -185,7 +185,7 @@ and resolved; the pull request names every id.
 
 ## Dependencies and Sequencing
 
-- Depends on: PLAN-15 (the version of `dsl-json` that deliverable 1 is written for)
+- Depends on: PLAN-15
 - Overlaps with: PLAN-09 (client classes, tests and documents) and PLAN-10 (session layer and client extension); never beside
   either of them. PLAN-04, PLAN-06 and PLAN-08 share `doc/LogMessages.adoc` or the shared event types
 - Adjacent to: PLAN-09, which corrects the Javadoc on unknown rotation; leave those sentences to it
