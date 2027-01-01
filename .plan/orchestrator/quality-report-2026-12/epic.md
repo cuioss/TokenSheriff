@@ -45,7 +45,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next; both have shipped. PLAN-06 is free to start, PLAN-08
   follows it. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole
   source trees and is emitted beside another plan only on the operator's word.
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 8. PLAN-04 (estimated 76)
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 11. PLAN-04 (estimated 76)
   needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
@@ -185,6 +185,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   (deliverable 7).
 - 2026-12-31 — `handle-open`, answer of the operator on L3-1 of PLAN-12: a fix plan. Staged as PLAN-14 (two deliverables, the proof
   first). `jakarta.ws.rs-api` as a direct dependency of the validation extension is agreed with that answer.
+- 2027-01-01 — `handle-open`, answer of the operator on the unstable `BffLoginSpecIT`: into PLAN-14, as deliverable 3. The message
+  first, then the cause; no retry.
 
 ## Open Defects
 
@@ -198,8 +200,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 > ↪ Archived to history.md § "Landing messages without a token figure, PLAN-04 and PLAN-12 among them" — the lane does not observe the figure; nothing else is missing
 > ↪ Archived to history.md § "Defect staged as PLAN-14 on 2026-12-31" — L3-1 of PLAN-12 is the subject of PLAN-14
 
-- `BffLoginSpecIT.shouldStartLoginAtIdentityProvider` failed once on #1114 and once in the merge queue of #1115 (Keycloak
-  answered the credential submit with 200 instead of 302). The cause is not read. No plan owns it.
+> ↪ Archived to history.md § "Defect taken into PLAN-14 on 2027-01-01" — the unstable `BffLoginSpecIT` is deliverable 3 of PLAN-14
 
 ## Watches
 

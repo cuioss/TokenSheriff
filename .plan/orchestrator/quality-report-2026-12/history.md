@@ -250,3 +250,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   `token-sheriff-validation-quarkus` registers two JAX-RS classes unconditionally and has RESTEasy only as optional. Whether an
   application without a REST stack fails is not shown; it needs a build. No plan owns it; a fix plan on the operator's word.
   [keep: open_item — not fixed, no plan owns it]
+
+## Defect taken into PLAN-14 on 2027-01-01
+
+- `BffLoginSpecIT.shouldStartLoginAtIdentityProvider` failed once on #1114 and once in the merge queue of #1115 (Keycloak
+  answered the credential submit with 200 instead of 302). The cause is not read. No plan owns it.

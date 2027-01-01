@@ -1,14 +1,15 @@
-# PLAN-14: Validation extension for Quarkus: an application without a REST stack
+# PLAN-14: An application without a REST stack, and the unstable login test
 
 epic: quality-report-2026-12
 workstream: WS-05
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 >
-> **Scope.** Two deliverables. They settle a defect that PLAN-12 (#1113) may have brought to `main`: L3-1 and L3-7 of
-> `landings/PLAN-12.md` in this epic. It has no id in the quality report. The operator decided on 2026-12-31 to stage it.
+> **Scope.** Three deliverables, none with an id in the quality report. 1 and 2 settle a defect that PLAN-12 (#1113) may have
+> brought to `main`: L3-1 and L3-7 of `landings/PLAN-12.md` in this epic. 3 is the unstable `BffLoginSpecIT`, reported by the
+> session of PLAN-04. The operator decided on 2026-12-31 and 2027-01-01 to stage them here.
 >
-> **Size.** One small pull request, about 8 files.
+> **Size.** One small pull request, about 11 files.
 >
 > **Grounding.** Every OBSERVED claim was read at `8696934d` (2026-12-31). The defect was not reproduced: deliverable 1 does that
 > first.
@@ -17,7 +18,8 @@ workstream: WS-05
 
 PLAN-12 removed `quarkus-hibernate-validator` from the validation extension, and `jakarta.ws.rs-api` came with it. The extension
 has RESTEasy only as an optional dependency, but always registers beans that need the JAX-RS API. An application that brings no
-REST stack of its own may fail to build or to start. This plan shows whether it does, and makes such an application work.
+REST stack of its own may fail to build or to start. This plan shows whether it does, and makes such an application work. It also
+finds out why a login test of the integration suite fails now and then, which stops pull requests of any plan.
 
 ## Deliverables
 
@@ -42,6 +44,18 @@ REST stack of its own may fail to build or to start. This plan shows whether it 
    pull request; the tests with a REST stack pass unchanged; the README says what an application without REST gets.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:java-security, pm-documents:ref-asciidoc
    - Persona: implementer
+3. **The login test says why it fails, and stops failing** (`landings/PLAN-04.md`). `BffLoginSpecIT.shouldStartLoginAtIdentityProvider`
+   failed once in CI on #1114 and once in the merge queue of #1115: Keycloak answered the submitted login form with a page (200)
+   instead of the redirect (302). `BffBrowser.callbackAfter` shows the status only. First let the helper name what Keycloak
+   answered: the title and the error text of the page and the names of the cookies sent, never a password, a code, a token or a
+   cookie value. Then read both failed CI runs with the Keycloak log, and find the cause. Candidates, none proven: a login of the
+   same user in another test at the same time, a cookie that is not sent back, a login action that has expired, a Keycloak that
+   is not ready yet. Fix the cause. Do not repeat the login or the test on a failure: that would hide a real fault of the login.
+   Done-when: a login with a wrong password, as a probe, fails with the error text of the Keycloak page in the message and no
+   secret in it; the cause is named with its evidence and fixed, or the inbox message says what was read and tried and the test
+   keeps the better message; no retry was added.
+   - Skills: pm-dev-java:junit-integration, pm-dev-java:junit-core, pm-dev-java:java-security
+   - Persona: integration-tester
 
 Done-when for the plan: every deliverable above meets its Done-when or is named as left out; the build of the validation
 extension and of the modules that depend on it passes; the integration tests pass; the Sonar read at the head shows no open
@@ -50,6 +64,8 @@ new-code finding (a failed read is `unknown`, never `0`); every review comment i
 ## Standing Constraints
 
 - `@BearerAuth` either protects a method or fails the build. No change of this plan may let a request through without a token.
+- Deliverable 3 changes tests only. When its cause lies in the BFF extension or in the client, report it in the inbox message and
+  do not fix it here: PLAN-10 owns the main code of the BFF extension.
 - No other new dependency without the operator's word. Do not bring back `quarkus-hibernate-validator`.
 - Behaviour a consumer can notice is named in the pull request and in the inbox message, so the orchestrator can write the
   hand-off notes for API Sheriff, Audit Notary and the NiFi extensions.
@@ -71,6 +87,10 @@ new-code finding (a failed read is `unknown`, never `0`); every review comment i
   - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/handle-open | rescoped: n/a | evidence: jakarta.ws.rs-api at pom.xml:38-41
 - HYPOTHESIS: an application without a REST stack fails to build or to start — confirm/refute with deliverable 1 at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/pom.xml` (verify-at-outline)
   - verdict: unverifiable | checked_at: 8696934d | by: quality-report-2026-12/handle-open | rescoped: n/a | evidence: Needs a build; another Quarkus extension the runtime module depends on may still bring the API
+- OBSERVED: a login that does not redirect back is reported by its status only — read at `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bff/BffBrowser.java` § `callbackAfter`
+  - verdict: corroborated | checked_at: 52103fe6 | by: quality-report-2026-12/handle-open | rescoped: n/a | evidence: assertEquals(302, answer.statusCode(), "Keycloak must redirect back to the application")
+- HYPOTHESIS: Keycloak answered the form with an error page — confirm/refute with the logs of the failed CI runs of #1114 and #1115 for `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bff/BffLoginSpecIT.java` (verify-at-outline)
+  - verdict: unverifiable | checked_at: 52103fe6 | by: quality-report-2026-12/handle-open | rescoped: n/a | evidence: Reported by the session of PLAN-04 with status 200; the page was not recorded
 
 ## Expected Surface
 
@@ -81,11 +101,13 @@ new-code finding (a failed read is `unknown`, never `0`); every review comment i
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/main/java/de/cuioss/sheriff/token/quarkus/deployment/BearerAuthEnforcement.java` (same condition)
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/src/test/java/de/cuioss/sheriff/token/quarkus/deployment/NoRestStackBootTest.java` (new test; the name is a proposal)
 - HYPOTHESIS: `doc/developer/test-impl-mapping.adoc` (new test class) [append]
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bff/BffBrowser.java`
+- HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bff/BffLoginSpecIT.java` (only when the cause is in the test)
 
 ## Dependencies and Sequencing
 
 - Depends on: none
-- Overlaps with: PLAN-03 and PLAN-08 (the same extension)
+- Overlaps with: PLAN-03 and PLAN-08 (the same extension), PLAN-10 (the integration tests of the BFF)
 - Adjacent to: PLAN-12, which removed the validator (#1113)
 
 ## Hand-Off Command
