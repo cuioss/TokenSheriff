@@ -18,10 +18,12 @@ package de.cuioss.sheriff.token.validation.dpop;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -255,5 +257,26 @@ class DpopReplayProtectionTest {
         protection.close();
         // After close, the scheduler is shut down - this should not throw
         assertDoesNotThrow(protection::close);
+    }
+
+    @Test
+    @DisplayName("Should hold the SHA-256 digest of a jti and no raw value")
+    void shouldStoreDigestOnly() {
+        assertTrue(replayProtection.checkAndStore("abc"));
+
+        // The digest of "abc" of FIPS 180-2 appendix B.1
+        assertEquals(Set.of("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+                replayProtection.storedKeys());
+    }
+
+    @Test
+    @DisplayName("Should detect the replay of a long jti and tell two long values apart")
+    void shouldDetectReplayOfLongJti() {
+        String longJti = "j".repeat(6000);
+
+        assertAll(
+                () -> assertTrue(replayProtection.checkAndStore(longJti)),
+                () -> assertFalse(replayProtection.checkAndStore(longJti), "the replay must be detected"),
+                () -> assertTrue(replayProtection.checkAndStore(longJti + "x"), "another value is no replay"));
     }
 }

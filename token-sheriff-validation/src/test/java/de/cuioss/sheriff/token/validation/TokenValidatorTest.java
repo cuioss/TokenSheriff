@@ -45,6 +45,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -565,6 +566,23 @@ class TokenValidatorTest {
                          .build()) {
                 assertNotNull(multiValidator);
             }
+        }
+
+        @ParameterizedTest(name = "proof age {0}, skew {1}, configured {2}: {3} seconds")
+        @CsvSource({"60, 120, 1, 181", "300, 60, 360, 361", "3600, 300, 360, 3901", "60, 0, 1000, 1000"})
+        @DisplayName("Should keep a jti for as long as its proof can be accepted")
+        void shouldCoverClockSkewOfIssuer(long proofMaxAge, int clockSkew, long configured, long expected) {
+            DpopConfig dpopConfig = DpopConfig.builder()
+                    .proofMaxAgeSeconds(proofMaxAge).nonceCacheTtlSeconds(configured).build();
+            IssuerConfig issuer = IssuerConfig.builder()
+                    .issuerIdentifier("https://issuer.example.com")
+                    .clockSkewSeconds(clockSkew)
+                    .dpopConfig(dpopConfig)
+                    .jwksContent(InMemoryKeyMaterialHandler.createDefaultJwks())
+                    .audienceValidationDisabled(true)
+                    .build();
+
+            assertEquals(expected, TokenValidator.replayRetentionSeconds(issuer, dpopConfig));
         }
 
         @Test

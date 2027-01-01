@@ -165,7 +165,7 @@ xref:../../../../../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_th
 |`dpop.required` |boolean |`false` |Require DPoP for all tokens
 |`dpop.proof-max-age-seconds` |long |`300` |Max age for DPoP proof `iat`
 |`dpop.nonce-cache-size` |int |`10000` |Soft cap on the JTI replay cache. Not a hard maximum: a JTI still inside its TTL window is never evicted, so the cache can exceed the cap by at most the JTIs arriving within one TTL window
-|`dpop.nonce-cache-ttl-seconds` |long |`360` |JTI cache entry TTL. The effective TTL is never below `proof-max-age-seconds + 60` (the replay-window floor); a smaller value is raised to that floor
+|`dpop.nonce-cache-ttl-seconds` |long |`360` |JTI cache entry TTL. An entry is kept at least for `proof-max-age-seconds` plus the clock skew of the issuer; a smaller value is raised to that time. The cache is held in memory by one node: a proof still inside `proof-max-age-seconds` can be used a second time at another node, and at this node after a restart
 |===
 
 NOTE: All `dpop.*` sub-properties require `dpop.enabled=true`. Configuring any of them

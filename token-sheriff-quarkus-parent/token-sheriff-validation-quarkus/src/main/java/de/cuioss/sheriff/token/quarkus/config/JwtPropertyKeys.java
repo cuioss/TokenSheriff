@@ -504,9 +504,12 @@ public final class JwtPropertyKeys {
          * clock skew).
          * </p>
          * <p>
-         * The effective TTL is never below {@code proofMaxAge + 60} seconds, the replay-window floor: a
-         * configured value smaller than that floor is raised to it, so a jti cannot expire while its proof
-         * is still acceptable.
+         * A jti is kept at least for the maximum age of the proof plus the clock skew of the issuer: a
+         * smaller value is raised to that time, so a jti cannot expire while its proof is still acceptable.
+         * </p>
+         * <p>
+         * The cache is held in memory by one node. A proof still inside its maximum age can be used a second
+         * time at another node, and at this node after a restart.
          * </p>
          *
          * @see de.cuioss.sheriff.token.validation.dpop.DpopConfig#DEFAULT_NONCE_CACHE_TTL_SECONDS

@@ -474,6 +474,7 @@ The library must support optional per-issuer validation of DPoP (Demonstrating P
 ** for an issuer with `dpop.enabled=true`, a token with a `cnf.jkt` claim sent with the `Bearer` scheme is refused
 ** a token without a `cnf.jkt` claim is accepted with the `Bearer` scheme as before, unless `dpop.required=true`
 ** a token read from another place, such as a cookie, has no scheme and is not judged by one
+* A `jti` is kept, as its SHA-256 digest, at least for the maximum age of the proof plus the clock skew of the issuer. The store belongs to one validator: a replay at another node, or at the same node after a restart, is not recognized while the proof is inside its maximum age
 * A refusal for the scheme counts the security event `DPOP_SCHEME_MISMATCH` and is made before the proof is read, so it stores no `jti`
 * The Quarkus extension reads both schemes, validates a request once, so one request stores one `jti`, and adds `WWW-Authenticate: DPoP` with the accepted algorithms (`algs`) to a 401 answer when an issuer has DPoP enabled
 
