@@ -135,14 +135,21 @@ class TokenResponseAdversarialTest {
     @Test
     @DisplayName("Should refuse a response without access_token")
     void shouldRefuseMissingAccessToken(URIBuilder uriBuilder) {
-        assertRedeemedFailure("{\"token_type\":\"Bearer\",\"expires_in\":300}", uriBuilder);
+        RedeemedResponseException refusal =
+                assertRedeemedFailure("{\"token_type\":\"Bearer\",\"expires_in\":300}", uriBuilder);
+
+        assertEquals("Token endpoint response is missing the access_token", refusal.getMessage());
     }
 
     @ParameterizedTest(name = "expires_in = {0}")
     @ValueSource(strings = {"\"soon\"", "300.5", "true", "{\"seconds\":300}", "[300]", "99999999999999999999"})
     @DisplayName("Should refuse a wrong-typed or out-of-range expires_in")
     void shouldRefuseWrongTypedExpiresIn(String expiresIn, URIBuilder uriBuilder) {
-        assertRedeemedFailure(VALID_PREFIX + ",\"expires_in\":" + expiresIn + "}", uriBuilder);
+        RedeemedResponseException refusal =
+                assertRedeemedFailure(VALID_PREFIX + ",\"expires_in\":" + expiresIn + "}", uriBuilder);
+
+        assertTrue(refusal.getMessage().startsWith("Failed to parse token endpoint response"),
+                "the refusal names its reason, but was: " + refusal.getMessage());
     }
 
     @ParameterizedTest(name = "expires_in = {0}")
@@ -188,7 +195,12 @@ class TokenResponseAdversarialTest {
     void shouldRefuseOversizeAccessToken(URIBuilder uriBuilder) {
         String oversizeToken = "a".repeat(ClientConfiguration.DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH + 1);
 
-        assertRedeemedFailure("{\"access_token\":\"" + oversizeToken + "\",\"token_type\":\"Bearer\"}", uriBuilder);
+        RedeemedResponseException refusal = assertRedeemedFailure(
+                "{\"access_token\":\"" + oversizeToken + "\",\"token_type\":\"Bearer\"}", uriBuilder);
+
+        assertTrue(refusal.getMessage().contains("it holds a string above "
+                + ClientConfiguration.DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH + " characters"),
+                "the refusal names the bound, but was: " + refusal.getMessage());
     }
 
     @Test
@@ -196,14 +208,21 @@ class TokenResponseAdversarialTest {
     void shouldRefuseOversizeBody(URIBuilder uriBuilder) {
         String padding = "p".repeat(ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE);
 
-        assertRedeemedFailure(VALID_PREFIX + ",\"padding\":\"" + padding + "\"}", uriBuilder);
+        RedeemedResponseException refusal =
+                assertRedeemedFailure(VALID_PREFIX + ",\"padding\":\"" + padding + "\"}", uriBuilder);
+
+        assertTrue(refusal.getMessage().contains(ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE + " bytes"),
+                "the refusal names the bound, but was: " + refusal.getMessage());
     }
 
     @ParameterizedTest(name = "token_type = \"{0}\"")
     @ValueSource(strings = {"mac", "", "bearerx"})
     @DisplayName("Should refuse an unknown token_type")
     void shouldRefuseUnknownTokenType(String tokenType, URIBuilder uriBuilder) {
-        assertRedeemedFailure("{\"access_token\":\"token\",\"token_type\":\"" + tokenType + "\"}", uriBuilder);
+        RedeemedResponseException refusal = assertRedeemedFailure(
+                "{\"access_token\":\"token\",\"token_type\":\"" + tokenType + "\"}", uriBuilder);
+
+        assertEquals("Token endpoint response has an unsupported token_type: " + tokenType, refusal.getMessage());
     }
 
     /**
@@ -275,8 +294,12 @@ class TokenResponseAdversarialTest {
         TransportException thrown = requestFailing(400,
                 "{\"error\":\"invalid_scope\",\"padding\":\"" + padding + "\"}", uriBuilder);
 
-        assertFalse(thrown instanceof InvalidScopeException,
-                "a body past the answer size limit is an unknown, never a scope refusal");
+        assertAll("a body past the answer size limit is an unknown, never a scope refusal",
+                () -> assertEquals(TransportException.class, thrown.getClass()),
+                () -> assertTrue(thrown.getMessage().startsWith("Token endpoint request failed: Response body "
+                        + "exceeds maximum allowed size of "
+                        + ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE + " bytes"),
+                        "the refusal names the size limit, but was: " + thrown.getMessage()));
     }
 
     @Test

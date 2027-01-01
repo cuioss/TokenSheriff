@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.StepUpChallengeParser.StepUpChallenge;
+import de.cuioss.sheriff.token.client.hardening.AttackPayloads;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase.HeaderLineBreakAttack;
 import de.cuioss.test.generator.Generators;
@@ -32,17 +33,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Drives the curated {@code http.security} attack corpora through the RFC 9470 step-up parsing and
- * initiation surface, asserting it fails closed: a forged {@code WWW-Authenticate} header never yields
- * an actionable challenge, and an attack payload smuggled as an {@code acr_values} value is safely
- * URL-encoded into a single parameter rather than injecting extra authorization-request parameters.
+ * initiation surface. A payload inside the {@code acr_values} of a valid challenge is stored as it was
+ * sent or refuses the challenge for a control character, a line break never smuggles a challenge, and a
+ * payload sent as {@code acr_values} stays the value of that one authorization-request parameter.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -76,32 +81,42 @@ class StepUpChallengeAttackDatabaseTest {
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should never derive a step-up challenge from an OWASP attack payload used as the raw header")
-    void owaspForgedHeaderNeverYieldsChallenge(AttackTestCase testCase) {
-        assertForgedHeaderRejected(testCase.attackString());
+    @DisplayName("Should read an OWASP payload in acr_values as it was sent, or refuse it for a control character")
+    void owaspPayloadInAcrValuesIsContained(AttackTestCase testCase) {
+        assertAcrValuesContained(testCase.attackString());
     }
 
     @ParameterizedTest
     @ArgumentsSource(ModSecurityCRSAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should never derive a step-up challenge from a ModSecurity attack payload used as the raw header")
-    void modSecurityForgedHeaderNeverYieldsChallenge(AttackTestCase testCase) {
-        assertForgedHeaderRejected(testCase.attackString());
+    @DisplayName("Should read a ModSecurity payload in acr_values as it was sent, or refuse it for a control character")
+    void modSecurityPayloadInAcrValuesIsContained(AttackTestCase testCase) {
+        assertAcrValuesContained(testCase.attackString());
+    }
+
+    @Test
+    @DisplayName("Should parse the embedding challenge around a benign acr_values")
+    void shouldParseTheEmbeddingChallenge() {
+        String acrValues = Generators.letterStrings(3, 10).next();
+
+        assertEquals(Optional.of(new StepUpChallenge(acrValues, 300)), parser.parse(embeddingChallenge(acrValues)),
+                "positive control: the challenge that carries the payloads is valid");
     }
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should URL-encode an attack-payload acr_values into exactly one request parameter (TEST-10)")
+    @DisplayName("Should send an attack payload as the value of the one acr_values parameter")
     void injectedAcrValueIsSafelyEncoded(AttackTestCase testCase) {
-        // Drive the raw attack payload straight into the acr_values the handler encodes — no silent
-        // skip on a header that fails to parse; the encoding safety must hold for every payload.
-        var challenge = new StepUpChallenge(testCase.attackString(), null);
+        String benign = Generators.letterStrings(3, 10).next();
 
-        String url = stepUpHandler.initiate(config(), metadata(), challenge).authorizationUrl();
+        Map<String, List<String>> expected = authorizationParameters(benign);
+        Map<String, List<String>> parameters = authorizationParameters(testCase.attackString());
 
-        assertEquals(1, countOccurrences(url, "acr_values="),
-                "the attack payload must be encoded into exactly one acr_values parameter, never injecting a second");
-        assertTrue(url.startsWith(AUTH_ENDPOINT + "?"),
-                "the payload must not break the authorization endpoint prefix");
+        assertAll("payload " + testCase.attackString(),
+                () -> assertEquals(List.of(testCase.attackString()), parameters.get("acr_values"),
+                        "the payload arrives decoded as it was given, in one parameter"),
+                () -> assertEquals(expected.keySet(), parameters.keySet(), "the payload adds no parameter"),
+                () -> assertTrue(parameters.values().stream().allMatch(values -> values.size() == 1),
+                        "the payload repeats no parameter"));
     }
 
     /**
@@ -143,16 +158,38 @@ class StepUpChallengeAttackDatabaseTest {
         Optional<StepUpChallenge> challenge = parser.parse(attackHeader);
 
         assertTrue(challenge.isEmpty(),
-                "a raw attack payload is not an insufficient_user_authentication Bearer challenge");
+                "a line break refuses the whole value, so no challenge is read from it");
     }
 
-    private static int countOccurrences(String haystack, String needle) {
-        int count = 0;
-        int index = haystack.indexOf(needle);
-        while (index >= 0) {
-            count++;
-            index = haystack.indexOf(needle, index + needle.length());
+    private static String embeddingChallenge(String acrValues) {
+        return "Bearer error=\"insufficient_user_authentication\", acr_values="
+                + AttackPayloads.asQuotedString(acrValues) + ", max_age=\"300\"";
+    }
+
+    /**
+     * Places the payload in the {@code acr_values} of a challenge that is valid apart from it. The header
+     * guard refuses a control character; every other payload is stored as it was sent.
+     */
+    private void assertAcrValuesContained(String payload) {
+        Optional<StepUpChallenge> challenge = parser.parse(embeddingChallenge(payload));
+
+        if (AttackPayloads.holdsRefusedControlCharacter(payload)) {
+            assertTrue(challenge.isEmpty(), "a control character refuses the challenge: " + payload);
+        } else {
+            assertEquals(Optional.of(new StepUpChallenge(payload, 300)), challenge,
+                    "the payload is stored as it was sent and changes no other value");
         }
-        return count;
+    }
+
+    /** @return the decoded parameters of the authorization request a step-up with {@code acrValues} builds */
+    private Map<String, List<String>> authorizationParameters(String acrValues) {
+        String url = stepUpHandler.initiate(config(), metadata(), new StepUpChallenge(acrValues, null))
+                .authorizationUrl();
+        assertTrue(url.startsWith(AUTH_ENDPOINT + "?"), "the authorization endpoint stays as configured: " + url);
+        return Arrays.stream(url.substring(AUTH_ENDPOINT.length() + 1).split("&"))
+                .map(pair -> pair.split("=", 2))
+                .collect(Collectors.groupingBy(pair -> URLDecoder.decode(pair[0], StandardCharsets.UTF_8),
+                        Collectors.mapping(pair -> URLDecoder.decode(pair[1], StandardCharsets.UTF_8),
+                                Collectors.toList())));
     }
 }
