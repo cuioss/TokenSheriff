@@ -25,6 +25,7 @@ import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig;
 import de.cuioss.sheriff.token.validation.jwe.JweDecryptor;
 import de.cuioss.sheriff.token.validation.util.JsonStructureBounds;
+import de.cuioss.sheriff.token.validation.util.StrictBase64Url;
 import de.cuioss.tools.base.Preconditions;
 import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
@@ -34,7 +35,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -634,7 +634,7 @@ public class NonValidatingJwtParser {
      */
     private byte[] decodeBase64UrlPart(String encodedPart, boolean logWarnings, boolean trackSecurityEvents) {
         try {
-            byte[] decodedBytes = Base64.getUrlDecoder().decode(encodedPart);
+            byte[] decodedBytes = StrictBase64Url.decode(encodedPart);
 
             // Check payload size limit to prevent memory exhaustion attacks
             if (decodedBytes.length > config.getMaxPayloadSize()) {

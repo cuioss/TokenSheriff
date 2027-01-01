@@ -1307,7 +1307,8 @@ public final class JwtPropertyKeys {
         public static final String MULTI_KEY_PREFIX = BASE + ".decryption-keys.";
 
         /**
-         * Default key ID when multiple keys are configured.
+         * Default key ID when multiple keys are configured. Without it the default is the first key the
+         * configuration reports, an order that is not guaranteed.
          * Property: "sheriff.token.jwe.default-key-id"
          */
         public static final String DEFAULT_KEY_ID = BASE + ".default-key-id";

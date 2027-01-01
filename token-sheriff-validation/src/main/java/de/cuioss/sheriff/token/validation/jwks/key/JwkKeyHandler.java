@@ -18,6 +18,7 @@ package de.cuioss.sheriff.token.validation.jwks.key;
 import de.cuioss.sheriff.token.commons.transport.JwkKey;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigInteger;
 import java.security.AlgorithmParameters;
@@ -81,6 +82,7 @@ public final class JwkKeyHandler {
     private static final String EC_KEY_TYPE = "EC";
     private static final String OKP_KEY_TYPE = "OKP";
     private static final String EDDSA_ALGORITHM = "EdDSA";
+    private static final Set<String> SUPPORTED_EC_CURVES = Set.of("P-256", "P-384", "P-521");
     private static final Set<String> SUPPORTED_OKP_CURVES = Set.of("Ed25519", "Ed448");
 
     /** Octets of an Ed25519 public key (RFC 8032 section 5.1.5). */
@@ -308,6 +310,27 @@ public final class JwkKeyHandler {
             return params.getParameterSpec(ECParameterSpec.class);
         } catch (NoSuchAlgorithmException | InvalidParameterSpecException e) {
             throw new InvalidKeySpecException("Failed to get EC parameters for curve: " + curve, e);
+        }
+    }
+
+    /**
+     * Tells whether the parameters of an EC key are those of P-256, P-384 or P-521.
+     *
+     * @param params the parameters, {@code null} when the key does not expose them
+     * @return {@code true} for a supported curve and when {@code params} is {@code null}
+     */
+    public static boolean isSupportedCurve(@Nullable ECParameterSpec params) {
+        return params == null || SUPPORTED_EC_CURVES.stream().anyMatch(curve -> isCurve(curve, params));
+    }
+
+    private static boolean isCurve(String name, ECParameterSpec params) {
+        try {
+            ECParameterSpec expected = getEcParameterSpec(name);
+            return expected.getCurve().equals(params.getCurve())
+                    && expected.getGenerator().equals(params.getGenerator())
+                    && expected.getOrder().equals(params.getOrder());
+        } catch (InvalidKeySpecException e) {
+            return false;
         }
     }
 

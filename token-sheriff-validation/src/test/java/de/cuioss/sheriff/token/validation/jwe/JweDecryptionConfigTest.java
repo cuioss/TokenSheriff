@@ -19,9 +19,19 @@ import de.cuioss.sheriff.token.validation.test.JweTestTokenFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigInteger;
 import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.security.interfaces.ECPrivateKey;
+import java.security.spec.ECFieldFp;
+import java.security.spec.ECParameterSpec;
+import java.security.spec.ECPoint;
+import java.security.spec.EllipticCurve;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -136,5 +146,133 @@ class JweDecryptionConfigTest {
         // The excluded fields should not appear at all
         assertFalse(str.contains("decryptionKeys="), "toString should not contain decryptionKeys field");
         assertFalse(str.contains("defaultDecryptionKey="), "toString should not contain defaultDecryptionKey field");
+    }
+
+    @Test
+    @DisplayName("Should not change a built configuration when the builder is used again")
+    void shouldBeIndependentOfTheBuilder() {
+        KeyPair kp = JweTestTokenFactory.generateRsaKeyPair();
+        var builder = JweDecryptionConfig.builder().decryptionKey("key-1", kp.getPrivate());
+        var config = builder.build();
+
+        builder.decryptionKey("key-2", kp.getPrivate());
+
+        assertAll(
+                () -> assertEquals(Set.of("key-1"), config.getDecryptionKeys().keySet()),
+                () -> assertTrue(config.resolveKey("key-2").isEmpty()));
+    }
+
+    @ParameterizedTest(name = "RSA {0} bits, kid {1}")
+    @CsvSource({"1024, weak-key, 'weak-key'", "1024, , default"})
+    @DisplayName("Should refuse an RSA key below the minimum")
+    void shouldRefuseWeakRsaKey(int bits, String kid, String expectedName) throws Exception {
+        PrivateKey weak = rsaKey(bits);
+        var builder = builderWith(kid, weak);
+
+        var refusal = assertThrows(IllegalArgumentException.class, builder::build);
+
+        assertAll(
+                () -> assertTrue(refusal.getMessage().contains(expectedName), refusal.getMessage()),
+                () -> assertTrue(refusal.getMessage().contains("2048"), refusal.getMessage()));
+    }
+
+    @Test
+    @DisplayName("Should build with an RSA key at the minimum and with a key that exposes no size")
+    void shouldAcceptKeyAtTheMinimum() throws Exception {
+        PrivateKey atMinimum = rsaKey(2048);
+        PrivateKey withoutSize = opaqueRsaKey();
+
+        assertAll(
+                () -> assertDoesNotThrow(() -> builderWith("strong-key", atMinimum).build()),
+                () -> assertDoesNotThrow(() -> builderWith("token-key", withoutSize).build()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"secp256r1", "secp384r1", "secp521r1"})
+    @DisplayName("Should build with an EC key on a supported curve")
+    void shouldAcceptSupportedCurve(String curve) {
+        PrivateKey key = JweTestTokenFactory.generateEcKeyPair(curve).getPrivate();
+
+        assertDoesNotThrow(() -> builderWith("ec-key", key).build());
+    }
+
+    @Test
+    @DisplayName("Should refuse an EC key on another curve")
+    void shouldRefuseUnsupportedCurve() {
+        var builder = builderWith("ec-key", secp256k1Key());
+
+        var refusal = assertThrows(IllegalArgumentException.class, builder::build);
+
+        assertAll(
+                () -> assertTrue(refusal.getMessage().contains("'ec-key'"), refusal.getMessage()),
+                () -> assertTrue(refusal.getMessage().contains("P-256, P-384 or P-521"), refusal.getMessage()));
+    }
+
+    private static JweDecryptionConfig.JweDecryptionConfigBuilder builderWith(String kid, PrivateKey key) {
+        var builder = JweDecryptionConfig.builder();
+        return kid == null ? builder.defaultDecryptionKey(key) : builder.decryptionKey(kid, key);
+    }
+
+    private static PrivateKey rsaKey(int bits) throws Exception {
+        var generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(bits);
+        return generator.generateKeyPair().getPrivate();
+    }
+
+    /** As a key of a hardware token: the JDK learns its algorithm only. */
+    private static PrivateKey opaqueRsaKey() {
+        return new PrivateKey() {
+            @Override
+            public String getAlgorithm() {
+                return "RSA";
+            }
+
+            @Override
+            public String getFormat() {
+                return null;
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return null;
+            }
+        };
+    }
+
+    /** The JDK has no secp256k1 any more, so the key states the parameters of SEC 2 section 2.4.1 itself. */
+    private static ECPrivateKey secp256k1Key() {
+        var field = new ECFieldFp(new BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F", 16));
+        var generator = new ECPoint(
+                new BigInteger("79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798", 16),
+                new BigInteger("483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8", 16));
+        var order = new BigInteger("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141", 16);
+        var params = new ECParameterSpec(new EllipticCurve(field, BigInteger.ZERO, BigInteger.valueOf(7)),
+                generator, order, 1);
+        return new ECPrivateKey() {
+            @Override
+            public BigInteger getS() {
+                return BigInteger.TEN;
+            }
+
+            @Override
+            public ECParameterSpec getParams() {
+                return params;
+            }
+
+            @Override
+            public String getAlgorithm() {
+                return "EC";
+            }
+
+            @Override
+            public String getFormat() {
+                return null;
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return null;
+            }
+        };
     }
 }

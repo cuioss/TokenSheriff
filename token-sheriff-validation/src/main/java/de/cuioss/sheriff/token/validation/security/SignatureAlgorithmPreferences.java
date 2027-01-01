@@ -21,7 +21,6 @@ import de.cuioss.tools.logging.CuiLogger;
 import lombok.Getter;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -70,7 +69,7 @@ public class SignatureAlgorithmPreferences {
                         "Algorithm '%s' is in the rejected algorithms list and cannot be used as a preferred algorithm".formatted(alg));
             }
         }
-        this.preferredAlgorithms = Collections.unmodifiableList(preferredAlgorithms);
+        this.preferredAlgorithms = List.copyOf(preferredAlgorithms);
     }
 
     /**

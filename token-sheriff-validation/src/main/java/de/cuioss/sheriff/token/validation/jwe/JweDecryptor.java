@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.jwks.key.JwkKeyHandler;
+import de.cuioss.sheriff.token.validation.util.StrictBase64Url;
 import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
 import org.jspecify.annotations.Nullable;
@@ -91,6 +92,8 @@ import java.util.zip.Inflater;
  */
 public class JweDecryptor {
 
+    /** Octets of an AES-GCM authentication tag (RFC 7518 section 5.3). */
+    private static final int GCM_TAG_LENGTH = 16;
     private static final CuiLogger LOGGER = new CuiLogger(JweDecryptor.class);
     private static final int MAX_DECOMPRESSED_SIZE = 256 * 1024; // 256KB limit for compression bomb protection
     /**
@@ -191,11 +194,11 @@ public class JweDecryptor {
             // try so they share the single JWE_DECRYPTION_FAILED log/count path below.
             validateCompression(zipOptional.orElse(null), config);
 
-            // Decode JWE parts
-            byte[] encryptedKey = Base64.getUrlDecoder().decode(jweParts[1]);
-            byte[] iv = Base64.getUrlDecoder().decode(jweParts[2]);
-            byte[] ciphertext = Base64.getUrlDecoder().decode(jweParts[3]);
-            byte[] authTag = Base64.getUrlDecoder().decode(jweParts[4]);
+            // Decode JWE parts; padding would give the same token a second spelling
+            byte[] encryptedKey = StrictBase64Url.decode(jweParts[1]);
+            byte[] iv = StrictBase64Url.decode(jweParts[2]);
+            byte[] ciphertext = StrictBase64Url.decode(jweParts[3]);
+            byte[] authTag = StrictBase64Url.decode(jweParts[4]);
 
             // AAD is the ASCII bytes of the protected header (first part, before Base64URL decoding)
             byte[] aad = jweParts[0].getBytes(StandardCharsets.US_ASCII);
@@ -482,6 +485,7 @@ public class JweDecryptor {
             byte[] aad, int keyBits) throws GeneralSecurityException {
         validateKeyLength(cek, keyBits / 8, "AES-GCM");
         validateIvLength(iv, 12, "AES-GCM");
+        validateGcmTagLength(authTag);
 
         // GCM expects ciphertext + authTag concatenated
         byte[] ciphertextWithTag = new byte[ciphertext.length + authTag.length];
@@ -489,7 +493,7 @@ public class JweDecryptor {
         System.arraycopy(authTag, 0, ciphertextWithTag, ciphertext.length, authTag.length);
 
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        GCMParameterSpec gcmSpec = new GCMParameterSpec(128, iv);
+        GCMParameterSpec gcmSpec = new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv);
         cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(cek, "AES"), gcmSpec);
         cipher.updateAAD(aad);
         return cipher.doFinal(ciphertextWithTag);
@@ -605,6 +609,19 @@ public class JweDecryptor {
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
                     "%s: expected IV length %d bytes but got %d".formatted(context, expectedLen, iv.length));
+        }
+    }
+
+    /**
+     * Requires the 128 bit tag of RFC 7518 section 5.3. Ciphertext and tag are joined before the decryption, so
+     * without this check a token whose first tag octets were moved to the ciphertext would decrypt as well.
+     */
+    private static void validateGcmTagLength(byte[] authTag) {
+        if (authTag.length != GCM_TAG_LENGTH) {
+            throw new TokenValidationException(
+                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
+                    "AES-GCM: expected authentication tag length %d bytes but got %d"
+                            .formatted(GCM_TAG_LENGTH, authTag.length));
         }
     }
 

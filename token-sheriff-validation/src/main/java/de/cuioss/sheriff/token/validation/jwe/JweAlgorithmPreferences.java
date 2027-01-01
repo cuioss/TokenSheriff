@@ -19,7 +19,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
 
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -29,6 +28,8 @@ import java.util.List;
  * content encryption algorithms ({@code enc} header) are allowed for JWE token decryption.
  * <p>
  * RSA1_5 is explicitly rejected due to Bleichenbacher attack vulnerability.
+ * <p>
+ * This class is immutable: it copies the lists it is given.
  *
  * @since 1.0
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7516">RFC 7516 - JSON Web Encryption</a>
@@ -61,11 +62,18 @@ public class JweAlgorithmPreferences {
      *
      * @param supportedKeyManagementAlgorithms   allowed key management algorithms
      * @param supportedContentEncryptionAlgorithms allowed content encryption algorithms
+     * @throws IllegalArgumentException if a key management algorithm is one of {@link #REJECTED_KEY_ALGORITHMS}
      */
     public JweAlgorithmPreferences(List<String> supportedKeyManagementAlgorithms,
             List<String> supportedContentEncryptionAlgorithms) {
-        this.supportedKeyManagementAlgorithms = Collections.unmodifiableList(supportedKeyManagementAlgorithms);
-        this.supportedContentEncryptionAlgorithms = Collections.unmodifiableList(supportedContentEncryptionAlgorithms);
+        for (String alg : supportedKeyManagementAlgorithms) {
+            if (REJECTED_KEY_ALGORITHMS.contains(alg)) {
+                throw new IllegalArgumentException(
+                        "Algorithm '%s' is rejected and cannot be a supported key management algorithm".formatted(alg));
+            }
+        }
+        this.supportedKeyManagementAlgorithms = List.copyOf(supportedKeyManagementAlgorithms);
+        this.supportedContentEncryptionAlgorithms = List.copyOf(supportedContentEncryptionAlgorithms);
     }
 
     /**

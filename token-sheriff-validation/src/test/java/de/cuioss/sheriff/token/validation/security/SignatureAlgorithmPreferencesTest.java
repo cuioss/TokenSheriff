@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -164,4 +165,13 @@ class SignatureAlgorithmPreferencesTest {
         }
     }
 
+    @Test
+    void shouldNotChangeWithTheListOfTheCaller() {
+        List<String> algorithms = new ArrayList<>(List.of("RS256"));
+        var preferences = new SignatureAlgorithmPreferences(algorithms);
+
+        algorithms.add("ES256");
+
+        assertEquals(List.of("RS256"), preferences.getPreferredAlgorithms());
+    }
 }

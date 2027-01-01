@@ -65,7 +65,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * The defenses proven on the wired path:
  * <ul>
  *   <li>VTEST-2 — HMAC/RSA algorithm confusion (HS256 signed over the RSA public key)</li>
- *   <li>VTEST-3 — JWE decompression bomb ({@code zip:"DEF"} inflating past the 256&nbsp;KB ceiling)</li>
+ *   <li>VTEST-3 — compressed JWE ({@code zip:"DEF"}) while compression is not enabled</li>
  *   <li>VTEST-6 — key substitution within one issuer (same {@code kid}, different key material); the
  *       isolation between two issuers is the subject of {@link CrossIssuerKeyIsolationTest}</li>
  *   <li>VTEST-7 — JWE key-management algorithm allow-list ({@code RSA1_5})</li>
@@ -127,10 +127,11 @@ class WiredNegativePathAttackTest {
     }
 
     @Test
-    @DisplayName("VTEST-3: JWE decompression bomb is rejected as JWE_DECRYPTION_FAILED")
-    void shouldRejectJweDecompressionBomb() {
+    @DisplayName("VTEST-3: a compressed JWE is rejected as JWE_DECRYPTION_FAILED while compression is not enabled")
+    void shouldRejectCompressedJweWhenCompressionIsDisabled() {
         KeyPair jweKeyPair = FIXTURE_KEY_PAIR;
-        // A tiny compressed payload that inflates to 512 KB — past the decryptor's 256 KB ceiling.
+        // The default refuses the token for its zip header, before anything is decompressed. The limit of
+        // the decompression itself is the subject of JweDecryptorRefusalTest.
         byte[] bomb = new byte[512 * 1024];
         Arrays.fill(bomb, (byte) 'A');
         String jwe = JweTestTokenFactory.createCompressedJweFromPlaintext(
@@ -140,7 +141,8 @@ class WiredNegativePathAttackTest {
         var request = AccessTokenRequest.of(jwe);
         var ex = assertThrows(TokenValidationException.class, () -> validator.createAccessToken(request));
         assertEquals(EventType.JWE_DECRYPTION_FAILED, ex.getEventType(),
-                "A JWE whose decompressed content exceeds the ceiling must be rejected before parsing");
+                "A compressed JWE must be rejected while compression is not enabled");
+        assertTrue(ex.getMessage().toLowerCase(Locale.ROOT).contains("compression"), ex.getMessage());
     }
 
     @Test

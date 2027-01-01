@@ -161,4 +161,14 @@ class JwkAlgorithmPreferencesTest {
         assertFalse(preferences.isSupported("RS256 "));
         assertFalse(preferences.isSupported(" RS256"));
     }
+
+    @Test
+    void shouldNotChangeWithTheListOfTheCaller() {
+        List<String> algorithms = new ArrayList<>(List.of("RS256"));
+        var preferences = new JwkAlgorithmPreferences(algorithms);
+
+        algorithms.add("ES256");
+
+        assertEquals(List.of("RS256"), preferences.getSupportedAlgorithms());
+    }
 }

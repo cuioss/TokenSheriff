@@ -18,7 +18,6 @@ package de.cuioss.sheriff.token.validation.security;
 import de.cuioss.tools.logging.CuiLogger;
 import lombok.Getter;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -72,7 +71,7 @@ public class JwkAlgorithmPreferences {
                         "Algorithm '%s' is in the rejected algorithms list and cannot be used as a supported JWK algorithm".formatted(alg));
             }
         }
-        this.supportedAlgorithms = Collections.unmodifiableList(supportedAlgorithms);
+        this.supportedAlgorithms = List.copyOf(supportedAlgorithms);
     }
 
     /**
