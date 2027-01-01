@@ -63,7 +63,7 @@ import java.util.function.Supplier;
  * clients apply before each fetch, so the same defence is enforced uniformly rather than copied,
  * inconsistently, five times:
  * <ul>
- *   <li><strong>Egress / SSRF path control (H9):</strong> the advertised endpoint URL is run through the
+ *   <li><strong>Egress / SSRF path control:</strong> the advertised endpoint URL is run through the
  *       existing {@code de.cuioss.http.security} URL-path validation pipeline before use, so a
  *       traversal / injection / encoding-evasion / malformed advertised path is rejected rather than
  *       fetched.</li>
@@ -102,14 +102,14 @@ import java.util.function.Supplier;
  *       URL before the rewrite, and the host-address policy, scheme, TLS-trust and hostname controls
  *       above are applied to the rewritten target, i.e. to the host actually contacted. The returned handler's URI is the
  *       URL actually contacted, and it is what a DPoP proof names as {@code htu} (RFC 9449 §4.2).</li>
- *   <li><strong>Consistent transport typing (M9):</strong> a malformed or non-TLS endpoint surfaces as
+ *   <li><strong>Consistent transport typing:</strong> a malformed or non-TLS endpoint surfaces as
  *       the declared {@link TransportException}, never a raw {@link IllegalArgumentException} leaking
  *       from {@code HttpHandler.build()}.</li>
- *   <li><strong>Client reuse (L16):</strong> a single {@link HttpClient} is built lazily and reused for
+ *   <li><strong>Client reuse:</strong> a single {@link HttpClient} is built lazily and reused for
  *       every request issued through this helper instance, instead of a fresh client per request.</li>
- *   <li><strong>Configurable timeouts (L15):</strong> connect / read timeouts are read from
+ *   <li><strong>Configurable timeouts:</strong> connect / read timeouts are read from
  *       {@link ClientConfiguration}, not hardcoded per client.</li>
- *   <li><strong>Bounded body reads (M7):</strong> {@link #bodyHandler()} enforces the ceiling the
+ *   <li><strong>Bounded body reads:</strong> {@link #bodyHandler()} enforces the ceiling the
  *       instance was constructed with during the read via the commons {@link BoundedBodyHandler}: a response advertising a
  *       {@code Content-Length} above the ceiling fails before any byte is read, and a body that crosses
  *       the ceiling while streaming fails at the crossing. The ceiling's provenance travels with the
@@ -330,7 +330,7 @@ public final class BackChannelHttp {
             }
             return builder.build();
         } catch (IllegalArgumentException e) {
-            // M9: a non-TLS / malformed endpoint must surface as the declared transport failure, not a
+            // A non-TLS / malformed endpoint must surface as the declared transport failure, not a
             // raw IllegalArgumentException leaking from the handler builder.
             throw new TransportException(failureContext + ": " + e.getMessage(), e);
         }
@@ -699,7 +699,7 @@ public final class BackChannelHttp {
 
     /**
      * @return a bounded body handler that enforces this instance's {@code maxContentSize} ceiling during
-     *         the read (M7)
+     *         the read
      */
     public HttpResponse.BodyHandler<String> bodyHandler() {
         return BoundedBodyHandler.ofString(StandardCharsets.UTF_8, maxContentSize, boundOrigin);

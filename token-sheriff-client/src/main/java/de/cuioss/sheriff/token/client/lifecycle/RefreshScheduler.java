@@ -30,7 +30,7 @@ import java.util.Objects;
  * A token whose expiry is unknown ({@link StoredToken#expiresAt()} is {@code null}) is treated as
  * immediately refresh-eligible: with no basis to trust its remaining lifetime, the scheduler
  * refreshes it proactively rather than let an unknown-lifetime token live forever and risk
- * presenting a silently-expired token ({@code CLIENT-22}, L11).
+ * presenting a silently-expired token ({@code CLIENT-22}).
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -72,7 +72,7 @@ public class RefreshScheduler {
         Instant expiresAt = token.expiresAt();
         if (expiresAt == null) {
             // Unknown lifetime: with no basis to trust the remaining lifetime, refresh proactively
-            // rather than let the token live forever and risk presenting a silently-expired one (L11).
+            // rather than let the token live forever and risk presenting a silently-expired one.
             return true;
         }
         return !now.isBefore(expiresAt.minus(refreshLead));

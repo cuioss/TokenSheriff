@@ -30,7 +30,7 @@ import java.util.Optional;
  * <p>
  * A successful callback carries {@code code} and {@code state}; an error callback carries
  * {@code error} (and optionally {@code error_description}). The {@code iss} authorization-server
- * identifier (RFC 9207) is captured when present so a later mix-up defence (deliverable 6) can
+ * identifier (RFC 9207) is captured when present so a later mix-up defence can
  * check it. Parsing never trusts the values — {@link CallbackHandler} validates {@code state} and
  * fails closed on an error before the code is used.
  *
@@ -90,7 +90,7 @@ String errorDescription, @Nullable
     /**
      * Builds callback parameters from an already-decoded parameter map.
      * <p>
-     * <strong>Duplicate-parameter defense (L8):</strong> unlike {@link #parse(String)}, this factory
+     * <strong>Duplicate-parameter defense:</strong> unlike {@link #parse(String)}, this factory
      * cannot re-apply the RFC 9700 §4.7.3 duplicate-key rejection — a {@link Map} key is unique by
      * construction, so any duplicate {@code state}/{@code code} in the original wire representation has
      * already been collapsed (silently last-wins) before it reaches this method. Callers that build the
@@ -137,11 +137,11 @@ String errorDescription, @Nullable
      * Renders the parameters without exposing the secret-carrying fields: the authorization
      * {@code code} and the CSRF {@code state} are redacted so a stray {@code toString()} — a log
      * statement, an exception message, or a debugger dump — never leaks a usable authorization code or
-     * the anti-CSRF token (H8). The non-secret {@code error}, {@code errorDescription} and {@code issuer}
+     * the anti-CSRF token. The non-secret {@code error}, {@code errorDescription} and {@code issuer}
      * fields are shown for diagnostics, but they are browser-controlled: each is passed through
      * {@link LogSanitizer#sanitize(String)}, so CR/LF, the other control characters and the Unicode line
      * separators are escaped and an over-long value is truncated before it can reach a log line or an
-     * exception message (C-5).
+     * exception message.
      *
      * @return a redacted, sanitized and length-bounded string representation carrying no authorization
      *         code or state

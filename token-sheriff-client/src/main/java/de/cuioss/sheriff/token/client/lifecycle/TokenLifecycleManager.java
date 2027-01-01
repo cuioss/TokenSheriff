@@ -103,8 +103,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *       presented token was burned; when it was, the session is quarantined: revoking the known successor
  *       is attempted best-effort (only when the provider advertises a revocation endpoint) and a clear
  *       is attempted. When it was not (the server redeemed without rotating), nothing is revoked or
- *       cleared. An unparseable success response is the one redeemed
- *       case where rotation is not computable at all; it is presumed rotated and a clear is
+ *       cleared. A success response that could not be read, or that was parsed and refused
+ *       and names no refresh token, leaves rotation not computable at all; it is presumed rotated and a clear is
  *       attempted, without inventing a successor to revoke.</li>
  *   <li>{@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED} — the server declared the
  *       presented refresh token invalid (RFC 6749 §5.2 {@code invalid_grant}) without redeeming it.
@@ -170,7 +170,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * and the successor the authorization server issued on that exchange (RFC 7009, best-effort: attempted
  * only when the provider advertises a revocation endpoint, and a request may fail; a server that
  * revokes family-wide drops the whole family on the first) and attempts to clear the store
- * fail-closed ({@code CLIENT-5}). A
+ * fail-closed ({@code CLIENT-22}). A
  * per-session single-flight collapses a concurrent proactive refresh onto one in-flight rotation, so
  * a benign race never redeems the same token twice and self-classifies as reuse. A refreshed ID token
  * is checked by the public {@link RefreshResultVerifier} — validated through the token-validation
@@ -296,8 +296,8 @@ public class TokenLifecycleManager {
     /**
      * Per-session in-flight rotations, shared by {@link #refresh} and {@link #refreshBearer}. The first
      * caller of either to start a refresh for a session installs its future here; a concurrent caller of
-     * either shares that single result instead of redeeming the same token again (the {@code H6}
-     * single-flight spanning redeem + apply).
+     * either shares that single result instead of redeeming the same token again (one
+     * single-flight that spans redeem and apply).
      */
     private final ConcurrentMap<String, CompletableFuture<Optional<StoredToken>>> inFlight =
             new ConcurrentHashMap<>();
@@ -475,8 +475,8 @@ public class TokenLifecycleManager {
     /**
      * @param sessionId the opaque session identifier; must not be {@code null} or blank
      * @param now       the reference instant; must not be {@code null}
-     * @return whether the session's access token is inside its proactive-refresh window; {@code false} only
-     *         when no token is held. A held token whose expiry is unknown ({@link StoredToken#expiresAt()} is
+     * @return whether the session's access token is inside its proactive-refresh window; {@code false}
+     *         when no token is held and for a held token whose expiry lies beyond the window. A held token whose expiry is unknown ({@link StoredToken#expiresAt()} is
      *         {@code null}) always needs a refresh, as {@link RefreshScheduler#needsRefresh} states, so a
      *         session of a provider that omits {@code expires_in} is refreshed at each check
      */
@@ -644,7 +644,7 @@ public class TokenLifecycleManager {
     }
 
     /**
-     * Drives a full, reuse-detecting, single-flight refresh for a session ({@code CLIENT-5} /
+     * Drives a full, reuse-detecting, single-flight refresh for a session ({@code CLIENT-22} /
      * {@code CLIENT-29}, OIDC Core §12.2).
      * <p>
      * The stored refresh token is presented through {@code refreshFlow}; when the AS rotates it, the
@@ -727,7 +727,7 @@ public class TokenLifecycleManager {
      * {@link RefreshFlow} by the caller, which must then hand a rotated refresh token back through
      * {@link #applyRefresh} together with an access token the session is to hold.
      * Every revocation is best-effort and is attempted only when the provider advertises a revocation
-     * endpoint. A redemption whose response could not be parsed names no successor and so revokes nothing.
+     * endpoint. A redemption whose response names no refresh token has no known successor and so revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
      * clear is attempted through the single fail-closed clear. That clear
      * spares a stored bundle whose refresh token is none of this exchange's own, with no recency check:
@@ -1717,8 +1717,8 @@ public class TokenLifecycleManager {
 
     /**
      * Masks a session identifier for logging: session identification values must never appear in
-     * logs unmasked, so this logs a stable, non-reversible correlation hash instead of the raw
-     * identifier.
+     * logs unmasked, so this logs a stable correlation value, 32 bits of a SHA-256 digest, instead of
+     * the raw identifier. Two identifiers can share a value.
      *
      * @param sessionId the raw session identifier; must not be {@code null}
      * @return the first 8 hex characters of the SHA-256 digest of {@code sessionId}

@@ -51,7 +51,7 @@ public final class ClientLogMessages {
          * Held tokens for a session were cleared from the local store as part of RP-initiated logout.
          * This records the client-side store clear only; revocation at the authorization server (RFC
          * 7009) is performed separately by the relying party on the returned bundle, so this event must
-         * not claim the tokens were revoked (L17).
+         * not claim the tokens were revoked.
          */
         public static final LogRecord LOGOUT_TOKENS_CLEARED = LogRecordModel.builder()
                 .prefix(PREFIX)

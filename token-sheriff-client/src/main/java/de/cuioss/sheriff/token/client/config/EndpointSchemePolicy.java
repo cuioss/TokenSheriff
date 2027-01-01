@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 
 /**
  * The shared TLS policy for front-channel endpoints the client sends the user agent to, such as the
- * authorization endpoint and the {@code end_session_endpoint} (L5, C-4).
+ * authorization endpoint and the {@code end_session_endpoint}.
  * <p>
  * A front-channel URL carries security-relevant parameters — {@code state}, {@code nonce}, PKCE, an
  * {@code id_token_hint} — so a cleartext endpoint would expose them to a network observer. The policy
