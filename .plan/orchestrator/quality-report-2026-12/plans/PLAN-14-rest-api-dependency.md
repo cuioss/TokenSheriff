@@ -5,11 +5,11 @@ workstream: WS-05
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 >
-> **Scope.** Three deliverables, none with an id in the quality report. 1 and 2 settle a defect that PLAN-12 (#1113) may have
+> **Scope.** Four deliverables, none with an id in the quality report. 1 and 2 settle a defect that PLAN-12 (#1113) may have
 > brought to `main`: L3-1 and L3-7 of `landings/PLAN-12.md` in this epic. 3 is the unstable `BffLoginSpecIT`, reported by the
-> session of PLAN-04. The operator decided on 2026-12-31 and 2027-01-01 to stage them here.
+> session of PLAN-04. 4 closes the Dependabot alert 151. The operator decided on 2026-12-31 and 2027-01-01 to stage them here.
 >
-> **Size.** One small pull request, about 11 files.
+> **Size.** One small pull request, about 13 files.
 >
 > **Grounding.** Every OBSERVED claim was read at `8696934d` (2026-12-31). The defect was not reproduced: deliverable 1 does that
 > first.
@@ -56,6 +56,14 @@ finds out why a login test of the integration suite fails now and then, which st
    keeps the better message; no retry was added.
    - Skills: pm-dev-java:junit-integration, pm-dev-java:junit-core, pm-dev-java:java-security
    - Persona: integration-tester
+4. **`glob` leaves the vulnerable range** (Dependabot alert 151, low). The JavaScript tools of the deployment module are held at
+   `glob` 15.0.13 by the lock file; the fix is in 15.0.14. `package.json` has an override for it already (`^15.0.12`), so no newer
+   `babel-jest` is needed. Raise the override to a fixed version and refresh the lock file for this package only. Read the
+   advisory first and take the lowest version that closes it, or a later one that the Node version of the build supports.
+   Done-when: the lock file names no `glob` below the fixed version and changes no unrelated package; `npm ci`, the Jest tests,
+   the linters and the format check pass in the Maven build; the alert is closed after the merge, or the inbox message says why not.
+   - Skills: pm-dev-frontend:javascript, pm-dev-frontend:jest-testing
+   - Persona: implementer
 
 Done-when for the plan: every deliverable above meets its Done-when or is named as left out; the build of the validation
 extension and of the modules that depend on it passes; the integration tests pass; the Sonar read at the head shows no open
@@ -91,6 +99,8 @@ new-code finding (a failed read is `unknown`, never `0`); every review comment i
   - verdict: corroborated | checked_at: 52103fe6 | by: quality-report-2026-12/handle-open | rescoped: n/a | evidence: assertEquals(302, answer.statusCode(), "Keycloak must redirect back to the application")
 - HYPOTHESIS: Keycloak answered the form with an error page — confirm/refute with the logs of the failed CI runs of #1114 and #1115 for `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bff/BffLoginSpecIT.java` (verify-at-outline)
   - verdict: unverifiable | checked_at: 52103fe6 | by: quality-report-2026-12/handle-open | rescoped: n/a | evidence: Reported by the session of PLAN-04 with status 200; the page was not recorded
+- OBSERVED: the override for `glob` exists and allows the fixed version — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/package.json` § `overrides`
+  - verdict: corroborated | checked_at: 52103fe6 | by: quality-report-2026-12/handle-open | rescoped: n/a | evidence: "glob": "^15.0.12"; the lock file resolves it to 15.0.13; 15.0.14 is published since 2026-12-25
 
 ## Expected Surface
 
@@ -103,6 +113,8 @@ new-code finding (a failed read is `unknown`, never `0`); every review comment i
 - HYPOTHESIS: `doc/developer/test-impl-mapping.adoc` (new test class) [append]
 - OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bff/BffBrowser.java`
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/test/java/de/cuioss/sheriff/token/integration/bff/BffLoginSpecIT.java` (only when the cause is in the test)
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/package.json`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/package-lock.json`
 
 ## Dependencies and Sequencing
 

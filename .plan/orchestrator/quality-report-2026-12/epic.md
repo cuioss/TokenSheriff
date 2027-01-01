@@ -45,7 +45,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 - Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next; both have shipped. PLAN-06 is free to start, PLAN-08
   follows it. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole
   source trees and is emitted beside another plan only on the operator's word.
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 11. PLAN-04 (estimated 76)
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 13. PLAN-04 (estimated 76)
   needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
@@ -187,6 +187,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   first). `jakarta.ws.rs-api` as a direct dependency of the validation extension is agreed with that answer.
 - 2027-01-01 — `handle-open`, answer of the operator on the unstable `BffLoginSpecIT`: into PLAN-14, as deliverable 3. The message
   first, then the cause; no retry.
+- 2027-01-01 — `handle-open`, answer of the operator on the `glob` alert 151: into PLAN-14, as deliverable 4. The watch was out of date:
+  the override exists, only its version and the lock file are old. With this every item of the run is put to the operator.
 
 ## Open Defects
 
@@ -222,9 +224,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   local integration run.
   [keep: open_item — the port fault of the build machine is still there]
   [decided 2026-12-31: keep watching; see Decisions]
-- `glob` below 15.0.14 in the deployment module of the validation extension (Dependabot alert 151, low): its update run is red on
-  `main`, because Dependabot's path would downgrade `babel-jest`. It needs a newer `babel-jest` or an override — re-check at every
-  `next`.
+- Dependabot pull request #1118 raises `dsl-json` from 2.1.0 to 2.2.0 (open on 2027-01-01, not reviewed). The library reads the answers of
+  the provider and the tokens, and PLAN-13 changes how its members are bound: read the release notes before a merge.
 - Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.
@@ -232,5 +233,6 @@ Rules of the epic, set by the operator on 2026-12-25:
   one exists when it starts — re-check at every `next`. Last read 2026-12-31: the alert names no fixed version.
   [decided 2026-12-31: keep watching; see Decisions]
 > ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it
+> ↪ Archived to history.md § "Watch taken into PLAN-14 on 2027-01-01" — the `glob` alert 151 is deliverable 4 of PLAN-14
 
 <!-- condensed: history.md -->

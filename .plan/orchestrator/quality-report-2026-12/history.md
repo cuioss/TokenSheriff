@@ -255,3 +255,9 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 - `BffLoginSpecIT.shouldStartLoginAtIdentityProvider` failed once on #1114 and once in the merge queue of #1115 (Keycloak
   answered the credential submit with 200 instead of 302). The cause is not read. No plan owns it.
+
+## Watch taken into PLAN-14 on 2027-01-01
+
+- `glob` below 15.0.14 in the deployment module of the validation extension (Dependabot alert 151, low): its update run is red on
+  `main`, because Dependabot's path would downgrade `babel-jest`. It needs a newer `babel-jest` or an override — re-check at every
+  `next`.
