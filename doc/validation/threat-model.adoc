@@ -336,7 +336,7 @@ _See Requirement xref:requirements.adoc#VALIDATION-8.7[VALIDATION-8.7: DPoP Send
 
 |DP2
 |Token exfiltration (no sender binding)
-|DPoP proof `jkt` (JWK Thumbprint) binding validates proof key matches access token's `cnf.jkt` claim
+|DPoP proof `jkt` (JWK Thumbprint) binding validates proof key matches access token's `cnf.jkt` claim. A `cnf.jkt` that is not a string is refused and never read as a missing binding. *Limit:* no other confirmation method is enforced. A certificate-bound token (`cnf.x5t#S256`, RFC 8705) is accepted as a bearer token unless `dpop.required=true`, with the record `TokenSheriff-183`; for an issuer without DPoP the `cnf` claim is not read
 |link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/dpop/DpopPipelineIntegrationTest.java[DpopPipelineIntegrationTest]
 
 |DP3

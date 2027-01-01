@@ -22,6 +22,7 @@ import de.cuioss.tools.logging.CuiLogger;
 import java.math.BigInteger;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 
@@ -54,6 +55,12 @@ String crv,   // Curve: "P-256", "P-384", "P-521" for EC, "Ed25519", "Ed448" for
 String x,     // EC x coordinate or OKP public key (Base64url-encoded)
 String y      // EC y coordinate (Base64url-encoded, EC only)
 ) {
+
+    /**
+     * The members of a JWK that hold private or symmetric key material (RFC 7518 sections 6.2.2, 6.3.2 and
+     * 6.4.1, RFC 8037 section 2). None of them belongs into a published key.
+     */
+    public static final Set<String> PRIVATE_MEMBERS = Set.of("d", "p", "q", "dp", "dq", "qi", "oth", "k");
 
     private static final Pattern BASE64_URL_PATTERN = Pattern.compile("^[A-Za-z0-9\\-_]*=*$");
     private static final CuiLogger LOGGER = new CuiLogger(JwkKey.class);

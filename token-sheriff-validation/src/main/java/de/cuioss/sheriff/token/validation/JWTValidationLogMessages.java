@@ -632,6 +632,27 @@ public final class JWTValidationLogMessages {
                 .template("Failed to validate the token signature: %s")
                 .build();
 
+        /**
+         * The {@code cnf} claim of an access token names a confirmation method this library does not
+         * check, as {@code x5t#S256}. The token is not refused for it. The argument is the sanitised list
+         * of the methods.
+         */
+        public static final LogRecord DPOP_CNF_METHOD_NOT_CHECKED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(183)
+                .template("Access token is bound by a confirmation method (cnf) that is not checked: %s")
+                .build();
+
+        /**
+         * The {@code cnf.jkt} claim of an access token is present and no string, so the key the token is
+         * bound to is unknown. The token is refused.
+         */
+        public static final LogRecord DPOP_CNF_JKT_INVALID = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(184)
+                .template("Access token names no usable confirmation key: %s")
+                .build();
+
     }
 
 }

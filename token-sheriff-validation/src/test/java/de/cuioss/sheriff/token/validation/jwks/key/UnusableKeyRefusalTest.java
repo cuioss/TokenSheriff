@@ -352,4 +352,39 @@ class UnusableKeyRefusalTest {
             throw failure;
         }
     }
+
+    @Nested
+    @DisplayName("The size of an RSA key")
+    class RsaKeySize {
+
+        @ParameterizedTest(name = "modulus {0} bits, exponent {1} bits")
+        @CsvSource({"8193, 17, modulus is 8193 bits", "2048, 33, exponent is 33 bits"})
+        @DisplayName("Should refuse a value one bit above the limit, also in a key set")
+        void shouldRefuseOversizedKey(int modulusBits, int exponentBits, String expected) {
+            JwkKey jwk = rsaJwk(modulusBits, exponentBits);
+
+            var refusal = assertThrows(InvalidKeySpecException.class, () -> JwkKeyHandler.parseRsaKey(jwk));
+
+            assertTrue(refusal.getMessage().contains(expected), refusal.getMessage());
+        }
+
+        @ParameterizedTest(name = "modulus {0} bits, exponent {1} bits")
+        @CsvSource({"8192, 17", "2048, 32"})
+        @DisplayName("Should parse a key at the limit")
+        void shouldParseKeyAtTheLimit(int modulusBits, int exponentBits) throws Exception {
+            var key = (RSAPublicKey) JwkKeyHandler.parseRsaKey(rsaJwk(modulusBits, exponentBits));
+
+            assertAll(
+                    () -> assertEquals(modulusBits, key.getModulus().bitLength()),
+                    () -> assertEquals(exponentBits, key.getPublicExponent().bitLength()));
+        }
+
+        /** Odd numbers of exactly the given lengths; no check asks whether the modulus is a product of primes. */
+        private static JwkKey rsaJwk(int modulusBits, int exponentBits) {
+            BigInteger modulus = BigInteger.ONE.shiftLeft(modulusBits - 1).setBit(0);
+            BigInteger exponent = BigInteger.ONE.shiftLeft(exponentBits - 1).setBit(0);
+            return new JwkKey("RSA", KID, "RS256", encode(unsignedOctets(modulus)), encode(unsignedOctets(exponent)),
+                    null, null, null);
+        }
+    }
 }

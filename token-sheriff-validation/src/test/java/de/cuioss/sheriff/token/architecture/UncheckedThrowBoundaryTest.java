@@ -201,6 +201,7 @@ class UncheckedThrowBoundaryTest {
                     CONSTRUCTION_TIME),
             Map.entry("de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig$JweDecryptionConfigBuilder"
                     + "#build", CONSTRUCTION_TIME),
+            Map.entry("de.cuioss.sheriff.token.validation.util.StrictBase64Url#decode", ALREADY_TRANSLATED),
             Map.entry("de.cuioss.sheriff.token.validation.jwks.key.JWKSKeyLoader$JWKSKeyLoaderBuilder#build",
                     CONSTRUCTION_TIME),
             Map.entry("de.cuioss.sheriff.token.validation.logout.LogoutTokenReplayGuard#<init>",

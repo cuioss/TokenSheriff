@@ -464,6 +464,9 @@ The library must support optional per-issuer validation of DPoP (Demonstrating P
 * When `dpop.enabled=true` for an issuer, tokens with a `cnf.jkt` claim are validated against the DPoP proof JWT from the `DPoP` HTTP header
 * When `dpop.required=true`, tokens without a `cnf.jkt` claim are rejected
 * When `dpop.required=false` (default), tokens without a `cnf.jkt` claim pass normally (bearer mode)
+* A `cnf` claim that names another confirmation method, as `x5t#S256` of a certificate-bound token (https://datatracker.ietf.org/doc/html/rfc8705[RFC 8705]), is not enforced: the token is judged as one without a `cnf.jkt` claim, and the record `TokenSheriff-183` is logged. A `cnf.jkt` that is not a string is refused. For an issuer with `dpop.enabled=false` the `cnf` claim is not read
+* A proof is checked in this order: its structure and size limits, its key against `cnf.jkt`, its claims, its signature, and last its `jti`. Only a proof that passed every other check stores its `jti`
+* A proof whose JWK carries a private member is refused
 * DPoP validation includes: JWT format and signature verification, JWK Thumbprint (https://datatracker.ietf.org/doc/html/rfc7638[RFC 7638]) binding against `cnf.jkt`, access token hash (`ath`) verification, `iat` freshness check, and `jti` replay prevention
 * Only asymmetric algorithms are permitted in DPoP proofs (HMAC and "none" are rejected)
 * The authorization scheme is judged when the `Authorization` header of the request carries the token under validation (https://datatracker.ietf.org/doc/html/rfc9449#section-7.1[RFC 9449 §7.1] and https://datatracker.ietf.org/doc/html/rfc9449#section-7.2[§7.2]):

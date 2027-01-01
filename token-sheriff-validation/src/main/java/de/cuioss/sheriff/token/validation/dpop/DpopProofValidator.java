@@ -31,8 +31,10 @@ import de.cuioss.sheriff.token.validation.pipeline.DecodedJwt;
 import de.cuioss.sheriff.token.validation.pipeline.SignatureTemplateManager;
 import de.cuioss.sheriff.token.validation.pipeline.SignatureVerificationUtil;
 import de.cuioss.sheriff.token.validation.security.SignatureAlgorithmPreferences;
+import de.cuioss.sheriff.token.validation.util.JsonStructureBounds;
 import de.cuioss.sheriff.token.validation.util.JwkThumbprintUtil;
 import de.cuioss.sheriff.token.validation.util.Sha256Util;
+import de.cuioss.sheriff.token.validation.util.StrictBase64Url;
 import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
 
@@ -45,11 +47,14 @@ import java.security.PublicKey;
 import java.security.SignatureException;
 import java.security.interfaces.ECPublicKey;
 import java.security.spec.InvalidKeySpecException;
+import java.time.Clock;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Validates DPoP (Demonstrating Proof of Possession) proofs per RFC 9449.
@@ -58,18 +63,28 @@ import java.util.Optional;
  * <ol>
  *   <li>Presence of the DPoP HTTP header</li>
  *   <li>Extraction of {@code cnf.jkt} from the access token</li>
- *   <li>DPoP proof JWT structure (typ, alg, jwk), including that an ECDSA {@code alg} matches the
+ *   <li>DPoP proof JWT structure: size, nesting depth and array size, typ, alg, and a jwk that holds no
+ *       private key member and is a usable key, including that an ECDSA {@code alg} matches the
  *       curve of the embedded JWK ({@code ES256}/{@code P-256}, {@code ES384}/{@code P-384},
  *       {@code ES512}/{@code P-521}, RFC 7518 §3.4)</li>
- *   <li>DPoP proof signature using embedded JWK, verified only after the alg-to-curve binding holds</li>
+ *   <li>JWK Thumbprint match against cnf.jkt</li>
  *   <li>jti presence</li>
  *   <li>iat freshness check</li>
  *   <li>ath (access token hash) match</li>
  *   <li>htm/htu match against the HTTP request</li>
- *   <li>JWK Thumbprint match against cnf.jkt</li>
+ *   <li>DPoP proof signature using embedded JWK</li>
  *   <li>jti uniqueness (replay protection) — last, so that only a proof that passed every
  *       stateless check consumes its {@code jti}</li>
  * </ol>
+ * <p>
+ * The signature is the one expensive check, and the sender picks the key. It is therefore verified only for
+ * a proof whose key is the one the token is bound to and whose claims fit the request. A proof with
+ * several faults is reported under the first check it fails.
+ * <p>
+ * <strong>Certificate binding is not enforced.</strong> Only {@code cnf.jkt} is checked. A token with another
+ * confirmation method, as {@code cnf.x5t#S256} of RFC 8705, is accepted without that check, with a WARN record;
+ * a {@code cnf.jkt} that is no string is refused. Without a {@link DpopConfig} for the issuer no validator
+ * exists, and {@code cnf} is not read at all.
  * <p>
  * DPoP proof JWTs are decoded manually (not via {@code NonValidatingJwtParser})
  * because the DPoP proof header contains {@code jwk} as a nested JSON object,
@@ -83,6 +98,9 @@ public class DpopProofValidator {
     private static final CuiLogger LOGGER = new CuiLogger(DpopProofValidator.class);
     private static final String DPOP_HEADER_NAME = "dpop";
     private static final String DPOP_TYP = "dpop+jwt";
+    private static final String CLAIM_CNF = "cnf";
+    private static final String MEMBER_JKT = "jkt";
+    private static final Set<String> SUPPORTED_KEY_TYPES = Set.of("RSA", "EC", "OKP");
 
     private final DpopConfig config;
     private final int clockSkewSeconds;
@@ -92,6 +110,7 @@ public class DpopProofValidator {
     private final SignatureTemplateManager signatureTemplateManager;
     private final ParserConfig parserConfig;
     private final DslJson<Object> dslJson;
+    private final Clock clock;
 
     /**
      * Holds the decoded parts of a DPoP proof JWT.
@@ -119,6 +138,21 @@ public class DpopProofValidator {
             SignatureTemplateManager signatureTemplateManager,
             ParserConfig parserConfig,
             DslJson<Object> dslJson) {
+        this(issuerConfig, securityEventCounter, replayProtection, signatureTemplateManager, parserConfig, dslJson,
+                Clock.systemUTC());
+    }
+
+    /**
+     * Creates a validator that reads the current time from the given clock, so that a test can stand at the
+     * edges of the time window. The parameters are those of the public constructor and the clock.
+     */
+    DpopProofValidator(IssuerConfig issuerConfig,
+            SecurityEventCounter securityEventCounter,
+            DpopReplayProtection replayProtection,
+            SignatureTemplateManager signatureTemplateManager,
+            ParserConfig parserConfig,
+            DslJson<Object> dslJson,
+            Clock clock) {
         this.config = issuerConfig.getDpopConfig();
         this.clockSkewSeconds = issuerConfig.getClockSkewSeconds();
         this.securityEventCounter = securityEventCounter;
@@ -127,6 +161,7 @@ public class DpopProofValidator {
         this.signatureTemplateManager = signatureTemplateManager;
         this.parserConfig = parserConfig;
         this.dslJson = dslJson;
+        this.clock = clock;
     }
 
     /**
@@ -229,13 +264,39 @@ public class DpopProofValidator {
 
     /**
      * Extracts the {@code cnf.jkt} (confirmation key thumbprint) from the access token payload.
+     * <p>
+     * A {@code jkt} that is present and no string is refused: the token is bound to a key this validator
+     * cannot name, and must not pass as a bearer token. Any other confirmation method is not checked by this
+     * library; it is reported, and the token is judged by its {@code jkt} alone.
      *
      * @param accessTokenJwt the decoded access token JWT
      * @return an {@link Optional} containing the JWK thumbprint, or empty if not present
+     * @throws TokenValidationException if {@code cnf.jkt} is present and no string
      */
     private Optional<String> extractCnfJkt(DecodedJwt accessTokenJwt) {
-        return accessTokenJwt.body().getNestedMap("cnf")
-                .flatMap(cnf -> cnf.getString("jkt"));
+        Optional<Object> confirmation = accessTokenJwt.body().getValue(CLAIM_CNF);
+        if (confirmation.isEmpty()) {
+            return Optional.empty();
+        }
+        if (!(confirmation.get() instanceof Map<?, ?> methods)) {
+            LOGGER.warn(JWTValidationLogMessages.WARN.DPOP_CNF_METHOD_NOT_CHECKED, "a value that is no object");
+            return Optional.empty();
+        }
+        String unchecked = methods.keySet().stream().map(String::valueOf)
+                .filter(method -> !MEMBER_JKT.equals(method)).sorted().collect(Collectors.joining(", "));
+        if (!unchecked.isEmpty()) {
+            LOGGER.warn(JWTValidationLogMessages.WARN.DPOP_CNF_METHOD_NOT_CHECKED,
+                    ErrorTextSanitizer.sanitize(unchecked));
+        }
+        if (!methods.containsKey(MEMBER_JKT)) {
+            return Optional.empty();
+        }
+        if (methods.get(MEMBER_JKT) instanceof String thumbprint) {
+            return Optional.of(thumbprint);
+        }
+        rejectWith(EventType.DPOP_CNF_MISSING, JWTValidationLogMessages.WARN.DPOP_CNF_JKT_INVALID,
+                "The cnf.jkt claim of the access token is not a string");
+        return Optional.empty(); // unreachable
     }
 
     /**
@@ -263,14 +324,17 @@ public class DpopProofValidator {
         MapRepresentation headerMap;
         MapRepresentation bodyMap;
         try {
-            byte[] headerBytes = Base64.getUrlDecoder().decode(parts[0]);
-            byte[] bodyBytes = Base64.getUrlDecoder().decode(parts[1]);
+            byte[] headerBytes = StrictBase64Url.decode(parts[0]);
+            byte[] bodyBytes = StrictBase64Url.decode(parts[1]);
             int maxPayloadSize = parserConfig.getMaxPayloadSize();
             if (headerBytes.length > maxPayloadSize || bodyBytes.length > maxPayloadSize) {
                 rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
                         "DPoP proof decoded part exceeds the configured maximum payload size of %s bytes"
                                 .formatted(maxPayloadSize));
             }
+            // The same limits a token is held to, before the recursive parser reads the text
+            requireStructuralBounds(headerBytes);
+            requireStructuralBounds(bodyBytes);
             headerMap = MapRepresentation.fromJson(dslJson, headerBytes);
             bodyMap = MapRepresentation.fromJson(dslJson, bodyBytes);
         } catch (IllegalArgumentException | IOException | ArrayIndexOutOfBoundsException e) {
@@ -295,8 +359,22 @@ public class DpopProofValidator {
     }
 
     /**
-     * Validates the DPoP proof header fields (alg, jwk), verifies the signature,
-     * validates claims, checks the JWK thumbprint against the expected value and finally
+     * Refuses a decoded part of a proof whose JSON exceeds the configured nesting depth or array size.
+     *
+     * @param json the decoded part
+     * @throws TokenValidationException if a limit is exceeded
+     */
+    private void requireStructuralBounds(byte[] json) {
+        Optional<String> violation = JsonStructureBounds.violation(json, parserConfig);
+        if (violation.isPresent()) {
+            rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
+                    "DPoP proof JSON structure bounds exceeded: " + violation.get());
+        }
+    }
+
+    /**
+     * Validates the DPoP proof header fields (alg, jwk), checks the JWK thumbprint against the
+     * expected value, validates claims, verifies the signature and finally
      * records the proof's {@code jti} for replay protection.
      * <p>
      * Before the signature is verified, an ECDSA {@code alg} must match the curve of the proof JWK
@@ -326,12 +404,8 @@ public class DpopProofValidator {
         // Bind an ES* alg to the curve of the proof JWK before the signature is verified
         validateEcdsaAlgorithmMatchesCurve(alg, jwkMap, proofPublicKey);
 
-        // Validate DPoP proof signature
-        verifyDpopSignature(decoded.parts().toArray(String[]::new), proofPublicKey, alg);
-
-        String jti = validateDpopClaims(decoded.bodyMap(), rawAccessToken, request);
-
-        // Validate JWK Thumbprint.
+        // Validate JWK Thumbprint before the signature: the sender picks the key, and a proof for a key the
+        // token is not bound to must not cost a signature verification.
         // JwkThumbprintUtil declares IllegalArgumentException for an unsupported 'kty' or a missing
         // required member, and it is deliberately left unchecked there because the class is dual-use:
         // the client's DpopProofGenerator calls it from its constructor, where a malformed local JWK is
@@ -355,6 +429,11 @@ public class DpopProofValidator {
                             .formatted(computedThumbprint, sanitizedExpected));
         }
 
+        String jti = validateDpopClaims(decoded.bodyMap(), rawAccessToken, request);
+
+        // Validate DPoP proof signature
+        verifyDpopSignature(decoded.parts().toArray(String[]::new), proofPublicKey, alg);
+
         // Replay protection runs last: a proof rejected by any stateless check above must not
         // consume its jti, otherwise it would burn the replay slot of the legitimate proof.
         if (!replayProtection.checkAndStore(jti)) {
@@ -372,7 +451,7 @@ public class DpopProofValidator {
      * Validates the {@code jti} presence and the {@code iat}, {@code ath}, {@code htu}, and
      * {@code htm} claims of a DPoP proof JWT payload per RFC 9449.
      * <p>
-     * The {@code jti} is only checked for presence here; its uniqueness (replay protection) is
+     * The {@code jti} is only checked for presence here, and a blank one counts as missing; its uniqueness (replay protection) is
      * checked by the caller after every stateless check has passed.
      *
      * @param bodyMap        the decoded DPoP proof payload
@@ -383,7 +462,7 @@ public class DpopProofValidator {
      */
     private String validateDpopClaims(MapRepresentation bodyMap, String rawAccessToken, AccessTokenRequest request) {
         // Validate jti presence (uniqueness is checked last by the caller)
-        Optional<String> jti = bodyMap.getString("jti");
+        Optional<String> jti = bodyMap.getString("jti").filter(value -> !value.isBlank());
         if (jti.isEmpty()) {
             rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_MISSING_CLAIM,
                     "DPoP proof is missing required claim: jti");
@@ -396,7 +475,7 @@ public class DpopProofValidator {
                     "DPoP proof is missing required claim: iat");
         }
         long iatSeconds = iat.get().longValue();
-        long nowSeconds = System.currentTimeMillis() / 1000;
+        long nowSeconds = clock.instant().getEpochSecond();
         long age = nowSeconds - iatSeconds;
         if (age < -clockSkewSeconds || age > config.getProofMaxAgeSeconds()) {
             LOGGER.warn(JWTValidationLogMessages.WARN.DPOP_PROOF_EXPIRED);
@@ -430,7 +509,8 @@ public class DpopProofValidator {
      * against the actual HTTP request per RFC 9449 Section 4.3.
      * <p>
      * If the request does not carry URI/method information, validation is skipped with a WARN log.
-     * The {@code htu} comparison strips query string and fragment per RFC 9449.
+     * The {@code htu} comparison strips query string and fragment per RFC 9449, and a mismatch is reported
+     * with the values compared: a query string can carry a credential and is not repeated.
      */
     private void validateHtuHtm(MapRepresentation bodyMap, AccessTokenRequest request) {
         if (request.requestUri() == null || request.requestUri().isBlank()
@@ -467,8 +547,8 @@ public class DpopProofValidator {
         String normalizedHtu = stripQueryAndFragment(htu.get());
         String normalizedRequestUri = stripQueryAndFragment(request.requestUri());
         if (!normalizedHtu.equals(normalizedRequestUri)) {
-            String sanitizedHtu = ErrorTextSanitizer.sanitize(htu.get());
-            String sanitizedUri = ErrorTextSanitizer.sanitize(request.requestUri());
+            String sanitizedHtu = ErrorTextSanitizer.sanitize(normalizedHtu);
+            String sanitizedUri = ErrorTextSanitizer.sanitize(normalizedRequestUri);
             LOGGER.warn(JWTValidationLogMessages.WARN.DPOP_HTU_MISMATCH, sanitizedHtu, sanitizedUri);
             securityEventCounter.increment(EventType.DPOP_HTU_MISMATCH);
             throw new TokenValidationException(EventType.DPOP_HTU_MISMATCH,
@@ -484,9 +564,12 @@ public class DpopProofValidator {
      * (case-insensitive per RFC 3986 §6.2.2.1), strips the default port for {@code http} (80)
      * and {@code https} (443) (§6.2.3), and resolves dot-segments in the path via
      * {@link URI#normalize()} (§6.2.2.3), so that syntactically different but semantically
-     * equivalent URIs compare equal and cannot be used to bypass the {@code htu} check.
+     * equivalent URIs compare equal and cannot be used to bypass the {@code htu} check. An empty path
+     * counts as {@code /} (§6.2.3). The result never holds a query string or fragment, also when the text
+     * is no URI that can be normalised.
      */
-    private static String stripQueryAndFragment(String uri) {
+    private static String stripQueryAndFragment(String text) {
+        String uri = text.substring(0, endOfPath(text));
         try {
             var parsed = new URI(uri).normalize();
             String host = parsed.getHost();
@@ -511,21 +594,30 @@ public class DpopProofValidator {
             return scheme + "://" + (userInfo == null ? "" : userInfo + "@") + host.toLowerCase(Locale.ROOT)
                     + (port == -1 ? "" : ":" + port) + rawPathOf(parsed);
         } catch (URISyntaxException e) {
-            // If URI is malformed, return as-is and let comparison fail
+            // A malformed URI is compared as it was written
             return uri;
         }
+    }
+
+    /** The index of the first {@code ?} or {@code #}, or the length of the text. */
+    private static int endOfPath(String uri) {
+        int index = 0;
+        while (index < uri.length() && uri.charAt(index) != '?' && uri.charAt(index) != '#') {
+            index++;
+        }
+        return index;
     }
 
     /**
      * The path as it was written, in the one spelling RFC 3986 §6.2.2 gives equivalent paths: the hex digits
      * of an escape in upper case, the escape of an unreserved character replaced by that character, and a
      * character outside ASCII escaped. An escaped reserved character, as {@code %2F}, stays escaped: it
-     * does not mean the same as the character.
+     * does not mean the same as the character. An empty path is {@code /}.
      */
     private static String rawPathOf(URI uri) {
         String rawPath = uri.getRawPath();
-        if (rawPath == null) {
-            return "";
+        if (rawPath == null || rawPath.isEmpty()) {
+            return "/";
         }
         StringBuilder normalised = new StringBuilder(rawPath.length());
         int index = 0;
@@ -590,6 +682,15 @@ public class DpopProofValidator {
                     "DPoP proof JWK is missing required 'kty' field or it is not a string");
         }
 
+        if (!SUPPORTED_KEY_TYPES.contains(kty)) {
+            rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
+                    "Unsupported DPoP proof key type: %s".formatted(kty));
+        }
+        // RFC 9449 section 4.3: the jwk must not contain a private key. The member is named, its value is not.
+        jwkMap.keySet().stream().filter(JwkKey.PRIVATE_MEMBERS::contains).sorted().findFirst().ifPresent(member ->
+                rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
+                        "DPoP proof JWK must not contain the private key member '%s'".formatted(member)));
+
         try {
             // Create a JwkKey from the map using type-safe accessors
             JwkKey jwkKey = new JwkKey(
@@ -610,12 +711,7 @@ public class DpopProofValidator {
                 // duplicate pre-check is needed here.
                 case "RSA" -> JwkKeyHandler.parseRsaKey(jwkKey);
                 case "EC" -> JwkKeyHandler.parseEcKey(jwkKey);
-                case "OKP" -> JwkKeyHandler.parseOkpKey(jwkKey);
-                default -> {
-                    rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
-                            "Unsupported DPoP proof key type: %s".formatted(kty));
-                    yield null; // unreachable
-                }
+                default -> JwkKeyHandler.parseOkpKey(jwkKey);
             };
         } catch (InvalidKeySpecException e) {
             rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
@@ -667,14 +763,15 @@ public class DpopProofValidator {
         try {
             String dataToVerify = parts[0] + "." + parts[1];
             byte[] dataBytes = dataToVerify.getBytes(StandardCharsets.UTF_8);
-            byte[] signatureBytes = Base64.getUrlDecoder().decode(parts[2]);
+            byte[] signatureBytes = StrictBase64Url.decode(parts[2]);
 
             if (!SignatureVerificationUtil.verifySignature(
                     signatureTemplateManager, publicKey, algorithm, dataBytes, signatureBytes)) {
                 rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
                         "DPoP proof signature verification failed");
             }
-        } catch (InvalidKeyException | SignatureException e) {
+        } catch (InvalidKeyException | SignatureException | IllegalArgumentException e) {
+            // IllegalArgumentException: the signature part is not valid Base64url
             rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
                     "DPoP proof signature verification failed: %s".formatted(e.getMessage()));
         }

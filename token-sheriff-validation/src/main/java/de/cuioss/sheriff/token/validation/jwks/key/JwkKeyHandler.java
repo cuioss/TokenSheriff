@@ -65,6 +65,18 @@ public final class JwkKeyHandler {
      */
     public static final int MIN_RSA_KEY_SIZE_BITS = 2048;
 
+    /**
+     * Maximum accepted RSA key size in bits. The cost of a verification grows with the square of the
+     * modulus, and the sender of a DPoP proof picks the key it is verified with.
+     */
+    static final int MAX_RSA_KEY_SIZE_BITS = 8192;
+
+    /**
+     * Maximum accepted size of an RSA public exponent in bits. The cost of a verification grows with the
+     * length of the exponent; 65537, the usual value, has 17 bits.
+     */
+    static final int MAX_RSA_EXPONENT_BITS = 32;
+
     private static final String RSA_KEY_TYPE = "RSA";
     private static final String EC_KEY_TYPE = "EC";
     private static final String OKP_KEY_TYPE = "OKP";
@@ -85,7 +97,8 @@ public final class JwkKeyHandler {
      *
      * @param jwk the JwkKey record containing RSA parameters
      * @return the parsed RSA public key
-     * @throws InvalidKeySpecException if the key specification is invalid
+     * @throws InvalidKeySpecException if the key specification is invalid, the modulus has less than 2048
+     *                                 or more than 8192 bits, or the exponent has more than 32 bits
      */
     public static PublicKey parseRsaKey(JwkKey jwk) throws InvalidKeySpecException {
         // Use JwkKey's transformation methods with proper validation
@@ -100,6 +113,17 @@ public final class JwkKeyHandler {
             throw new InvalidKeySpecException(
                     "RSA key modulus is %d bits; minimum accepted is %d bits".formatted(
                             modulus.bitLength(), MIN_RSA_KEY_SIZE_BITS));
+        }
+
+        if (modulus.bitLength() > MAX_RSA_KEY_SIZE_BITS) {
+            throw new InvalidKeySpecException(
+                    "RSA key modulus is %d bits; maximum accepted is %d bits".formatted(
+                            modulus.bitLength(), MAX_RSA_KEY_SIZE_BITS));
+        }
+        if (exponent.bitLength() > MAX_RSA_EXPONENT_BITS) {
+            throw new InvalidKeySpecException(
+                    "RSA exponent is %d bits; maximum accepted is %d bits".formatted(
+                            exponent.bitLength(), MAX_RSA_EXPONENT_BITS));
         }
 
         // Create RSA public key
