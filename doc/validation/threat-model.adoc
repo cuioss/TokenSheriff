@@ -234,8 +234,8 @@ _See Requirements xref:requirements.adoc#VALIDATION-8.1[VALIDATION-8.1: Token Si
 
 |D5
 |Cache poisoning
-|JWKS from trusted HTTPS endpoints only; key rotation grace period with bounded retired key sets (default 3)
-|link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoaderGracePeriodTest.java[HttpJwksLoaderGracePeriodTest]
+|JWKS from trusted HTTPS endpoints only; key rotation grace period with bounded retired key sets (default 3). A cached access token is accepted only while the key that signed it is active or within that grace period, so a key withdrawn by the issuer ends its cached tokens too
+|link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoaderGracePeriodTest.java[HttpJwksLoaderGracePeriodTest], link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/http/CachedTokenSigningKeyTest.java[CachedTokenSigningKeyTest]
 
 |D6
 |CPU exhaustion (crypto operations)

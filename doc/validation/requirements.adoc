@@ -266,6 +266,7 @@ Key requirements:
 * Automatically clean up expired keys beyond the grace period
 * Limit the number of retained retired key sets to prevent unbounded memory growth
 * Prevent unnecessary key rotation when JWKS content has not changed
+* Apply the same rule to a token served from the access-token cache: a hit is accepted only while the key that signed the token is active or within its grace period. The check reads the loaded keys and never starts a fetch
 
 This ensures that tokens signed with recently rotated keys remain valid during the transition period, preventing service disruptions for in-flight requests.
 
