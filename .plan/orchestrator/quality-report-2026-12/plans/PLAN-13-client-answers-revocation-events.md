@@ -113,6 +113,8 @@ and resolved; the pull request names every id.
 - Sonar: an open finding is fixed in a pushed commit, or DISMISSED ONLY ON THE OPERATOR'S SELECTION, recorded as
   `operator-selected: {issue-key}: {reason}` and transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition`. A dismissal the run cannot transmit is a blocker.
+- `dsl-json` 2.2.0 comes with PLAN-15. It hashes the decoded form of an escaped name, but still binds by the hash alone: deliverable 1
+  stays needed. Read its note on `duplicateTopLevelMember` first, and run its tests against the version that is on `main`.
 
 ## Claim Labels
 

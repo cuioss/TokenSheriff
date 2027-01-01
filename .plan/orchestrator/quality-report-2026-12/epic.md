@@ -38,14 +38,14 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 14 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped, the other seven are staged. A plan is one
+- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped, the other eight are staged. A plan is one
   pull request for one topic of one artifact, and numbers its deliverables through all parts.
 - PLAN-03, 04, 06, 08, 09 and 10 were read again on 2026-12-30 at `150d7497` where a cited file had changed; PLAN-12 and PLAN-13
   were written at `239e656c`. The section "Re-Grounding Notes" of a spec counts before its deliverables.
 - Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next; both have shipped. PLAN-06 is free to start, PLAN-08
   follows it. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole
   source trees and is emitted beside another plan only on the operator's word.
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 13. PLAN-04 (estimated 76)
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 13, PLAN-15 5. PLAN-04 (estimated 76)
   needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
@@ -189,6 +189,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   first, then the cause; no retry.
 - 2027-01-01 — `handle-open`, answer of the operator on the `glob` alert 151: into PLAN-14, as deliverable 4. The watch was out of date:
   the override exists, only its version and the lock file are old. With this every item of the run is put to the operator.
+- 2027-01-01 — The operator: a small plan that lands all open Dependabot pull requests and fixes the code where needed, emitted after the
+  ledger has landed. Staged as PLAN-15. One is open: #1118 (`dsl-json` 2.2.0), red in one test that rests on a defect of 2.1.0.
 
 ## Open Defects
 
@@ -224,8 +226,6 @@ Rules of the epic, set by the operator on 2026-12-25:
   local integration run.
   [keep: open_item — the port fault of the build machine is still there]
   [decided 2026-12-31: keep watching; see Decisions]
-- Dependabot pull request #1118 raises `dsl-json` from 2.1.0 to 2.2.0 (open on 2027-01-01, not reviewed). The library reads the answers of
-  the provider and the tokens, and PLAN-13 changes how its members are bound: read the release notes before a merge.
 - Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.

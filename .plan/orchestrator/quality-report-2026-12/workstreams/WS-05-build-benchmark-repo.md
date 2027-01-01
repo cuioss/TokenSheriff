@@ -23,6 +23,7 @@ Owns the benchmarking modules, the coverage and architecture guards of the build
 | PLAN-03-build-benchmark-release | staged | Benchmarks, coverage guards and the release path |
 | PLAN-12-test-stack-and-guides | staged | Test stack that fails cleanly, and the guides left out of PLAN-07 |
 | PLAN-14-rest-api-dependency | staged | An application without a REST stack, and the unstable login test |
+| PLAN-15-dependabot-pull-requests | staged | Land the open Dependabot pull requests, `dsl-json` 2.2.0 first |
 
 ## Sequencing and Surface Notes
 
