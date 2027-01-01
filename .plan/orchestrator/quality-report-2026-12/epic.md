@@ -38,14 +38,14 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 13 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped, the other six are staged. A plan is one
+- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped, the other eight are staged. A plan is one
   pull request for one topic of one artifact, and numbers its deliverables through all parts.
 - PLAN-03, 04, 06, 08, 09 and 10 were read again on 2026-12-30 at `150d7497` where a cited file had changed; PLAN-12 and PLAN-13
   were written at `239e656c`. The section "Re-Grounding Notes" of a spec counts before its deliverables.
 - Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next; both have shipped. PLAN-06 is free to start, PLAN-08
   follows it. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole
   source trees and is emitted beside another plan only on the operator's word.
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 45. PLAN-04 (estimated 76)
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 13, PLAN-15 5. PLAN-04 (estimated 76)
   needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
@@ -181,6 +181,18 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2026-12-31 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 103 issues read
   on `main`), on host port 1090 (95; dead for both runs that landed today) and on `jjwt` (97; Dependabot alert 146 names no
   fixed version) stay as they are. None of them needs a plan now.
+- 2026-12-31 — `handle-open`, answer of the operator on the name `ParsedBearerChallenge`: rename it to `ParsedChallenge` in PLAN-13
+  (deliverable 7).
+- 2026-12-31 — `handle-open`, answer of the operator on L3-1 of PLAN-12: a fix plan. Staged as PLAN-14 (two deliverables, the proof
+  first). `jakarta.ws.rs-api` as a direct dependency of the validation extension is agreed with that answer.
+- 2027-01-01 — `handle-open`, answer of the operator on the unstable `BffLoginSpecIT`: into PLAN-14, as deliverable 3. The message
+  first, then the cause; no retry.
+- 2027-01-01 — `handle-open`, answer of the operator on the `glob` alert 151: into PLAN-14, as deliverable 4. The watch was out of date:
+  the override exists, only its version and the lock file are old. With this every item of the run is put to the operator.
+- 2027-01-01 — The operator: a small plan that lands all open Dependabot pull requests and fixes the code where needed, emitted after the
+  ledger has landed. Staged as PLAN-15. One is open: #1118 (`dsl-json` 2.2.0), red in one test that rests on a defect of 2.1.0.
+- 2027-01-01 — PLAN-14 holds three unrelated small topics in one pull request. That is an exception to "one topic of one artifact", made by
+  the operator's answers of 2026-12-31 and 2027-01-01. PLAN-13 waits for PLAN-15.
 
 ## Open Defects
 
@@ -192,12 +204,9 @@ Rules of the epic, set by the operator on 2026-12-25:
 > ↪ Archived to history.md § "Defects closed by PLAN-11 on 2026-12-29" — L3-1 to L3-3 are fixed by #1098
 
 > ↪ Archived to history.md § "Landing messages without a token figure, PLAN-04 and PLAN-12 among them" — the lane does not observe the figure; nothing else is missing
-- L3-1 of PLAN-12 (major, `landings/PLAN-12.md`): `jakarta.ws.rs-api` came with the removed `quarkus-hibernate-validator`.
-  `token-sheriff-validation-quarkus` registers two JAX-RS classes unconditionally and has RESTEasy only as optional. Whether an
-  application without a REST stack fails is not shown; it needs a build. No plan owns it; a fix plan on the operator's word.
-  [keep: open_item — not fixed, no plan owns it]
-- `BffLoginSpecIT.shouldStartLoginAtIdentityProvider` failed once on #1114 and once in the merge queue of #1115 (Keycloak
-  answered the credential submit with 200 instead of 302). The cause is not read. No plan owns it.
+> ↪ Archived to history.md § "Defect staged as PLAN-14 on 2026-12-31" — L3-1 of PLAN-12 is the subject of PLAN-14
+
+> ↪ Archived to history.md § "Defect taken into PLAN-14 on 2027-01-01" — the unstable `BffLoginSpecIT` is deliverable 3 of PLAN-14
 
 ## Watches
 
@@ -219,17 +228,13 @@ Rules of the epic, set by the operator on 2026-12-25:
   local integration run.
   [keep: open_item — the port fault of the build machine is still there]
   [decided 2026-12-31: keep watching; see Decisions]
-- `glob` below 15.0.14 in the deployment module of the validation extension (Dependabot alert 151, low): its update run is red on
-  `main`, because Dependabot's path would downgrade `babel-jest`. It needs a newer `babel-jest` or an override — re-check at every
-  `next`.
 - Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
   one exists when it starts — re-check at every `next`. Last read 2026-12-31: the alert names no fixed version.
   [decided 2026-12-31: keep watching; see Decisions]
-- The name `ParsedBearerChallenge` no longer fits, since the type also holds `DPoP` challenges (#1107). A rename is free before 1.0.
-  Put to the operator; PLAN-13 or PLAN-09 could take it.
 > ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it
+> ↪ Archived to history.md § "Watch taken into PLAN-14 on 2027-01-01" — the `glob` alert 151 is deliverable 4 of PLAN-14
 
 <!-- condensed: history.md -->

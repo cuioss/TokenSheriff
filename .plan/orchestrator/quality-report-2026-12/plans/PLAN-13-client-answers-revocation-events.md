@@ -5,10 +5,10 @@ workstream: WS-02
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 >
-> **Scope.** Six deliverables: the residue of PLAN-05 (#1100, #1107) and SD-7 as decided by the operator. `landings/PLAN-05.md`
+> **Scope.** Seven deliverables: the residue of PLAN-05 (#1100, #1107) and SD-7 and a rename as decided by the operator. `landings/PLAN-05.md`
 > is in this epic.
 >
-> **Size.** One pull request, about 45 files. If it grows past the limit, deliverables 5 and 6 are the second one.
+> **Size.** One pull request, about 50 files. If it grows past the limit, deliverables 5 and 6 are the second one.
 >
 > **Grounding.** Every OBSERVED claim was read at `239e656c` (2026-12-30). No defect was reproduced by a run.
 
@@ -80,6 +80,13 @@ count the attacks it stops. This plan closes the three and two smaller gaps besi
    missing.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:junit-core, pm-documents:ref-asciidoc
    - Persona: implementer
+7. **`ParsedBearerChallenge` becomes `ParsedChallenge`** (decision of the operator of 2026-12-31). The public record also holds
+   `DPoP` challenges since #1107, so its name is wrong. Rename the type, its file and every use in code, tests and documents. No
+   alias and no deprecated copy stays. Name the rename in the pull request and in the inbox message as a change for consumers.
+   Done-when: a search for `ParsedBearerChallenge` outside `.plan/` finds nothing, and
+   the tests of the challenge parsers pass with no assertion changed.
+   - Skills: pm-dev-java:java-core, pm-dev-java:javadoc
+   - Persona: implementer
 
 Done-when for the plan: every deliverable above meets its Done-when or is named as left out; the build of the changed modules
 and of the modules that depend on them passes; the integration tests pass; the pull request changes at most 100 files; the
@@ -106,6 +113,8 @@ and resolved; the pull request names every id.
 - Sonar: an open finding is fixed in a pushed commit, or DISMISSED ONLY ON THE OPERATOR'S SELECTION, recorded as
   `operator-selected: {issue-key}: {reason}` and transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition`. A dismissal the run cannot transmit is a blocker.
+- `dsl-json` 2.2.0 comes with PLAN-15. It hashes the decoded form of an escaped name, but still binds by the hash alone: deliverable 1
+  stays needed. Read its note on `duplicateTopLevelMember` first, and run its tests against the version that is on `main`.
 
 ## Claim Labels
 
@@ -163,10 +172,20 @@ and resolved; the pull request names every id.
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/src/test/java/de/cuioss/sheriff/token/client/quarkus/` (tests of deliverable 6)
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/` (registration of the collector)
 - HYPOTHESIS: `doc/developer/test-impl-mapping.adoc` (new test classes)
+- OBSERVED: `doc/client/specification/step-up-and-logout.adoc`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/InsufficientScopeChallengeParser.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParsedBearerChallenge.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParser.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/MultiChallengeStepUpAcceptanceTest.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/ParsedChallengeParserMethodsTest.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeRoundTripTest.java`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParserTest.java`
+- HYPOTHESIS: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParsedChallenge.java` (the new name of `ParsedBearerChallenge.java`, does not exist yet)
 
 ## Dependencies and Sequencing
 
-- Depends on: none
+- Depends on: PLAN-15
 - Overlaps with: PLAN-09 (client classes, tests and documents) and PLAN-10 (session layer and client extension); never beside
   either of them. PLAN-04, PLAN-06 and PLAN-08 share `doc/LogMessages.adoc` or the shared event types
 - Adjacent to: PLAN-09, which corrects the Javadoc on unknown rotation; leave those sentences to it
