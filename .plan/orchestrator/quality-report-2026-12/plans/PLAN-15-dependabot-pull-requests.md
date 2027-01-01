@@ -91,7 +91,8 @@ failed read is `unknown`, never `0`); every review comment is answered and resol
 ## Dependencies and Sequencing
 
 - Depends on: none
-- Overlaps with: PLAN-09 and PLAN-13 (client classes and tests), PLAN-03 and PLAN-06 (`pom.xml`)
+- Overlaps with: PLAN-09 (the `pom.xml` of the client and `TokenResponseAdversarialTest`). Whichever of the two lands second takes `main`
+  in and builds again before its merge. PLAN-13 waits for this plan; PLAN-03 and PLAN-08 name whole source trees
 - Adjacent to: PLAN-13, which makes the client read its members by name; it starts from the version this plan lands
 
 ## Hand-Off Command

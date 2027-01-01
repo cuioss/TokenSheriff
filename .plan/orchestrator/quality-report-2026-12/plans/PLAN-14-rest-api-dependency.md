@@ -11,7 +11,8 @@ workstream: WS-05
 >
 > **Size.** One small pull request, about 13 files.
 >
-> **Grounding.** Every OBSERVED claim was read at `8696934d` (2026-12-31). The defect was not reproduced: deliverable 1 does that
+> **Grounding.** The claims of deliverables 1 and 2 were read at `8696934d` (2026-12-31), those of 3 and 4 at `52103fe6`; no cited file
+> changed between the two. The defect was not reproduced: deliverable 1 does that
 > first.
 
 ## Objective

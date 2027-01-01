@@ -191,6 +191,8 @@ Rules of the epic, set by the operator on 2026-12-25:
   the override exists, only its version and the lock file are old. With this every item of the run is put to the operator.
 - 2027-01-01 — The operator: a small plan that lands all open Dependabot pull requests and fixes the code where needed, emitted after the
   ledger has landed. Staged as PLAN-15. One is open: #1118 (`dsl-json` 2.2.0), red in one test that rests on a defect of 2.1.0.
+- 2027-01-01 — PLAN-14 holds three unrelated small topics in one pull request. That is an exception to "one topic of one artifact", made by
+  the operator's answers of 2026-12-31 and 2027-01-01. PLAN-13 waits for PLAN-15.
 
 ## Open Defects
 
