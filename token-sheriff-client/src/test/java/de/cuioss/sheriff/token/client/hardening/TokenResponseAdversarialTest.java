@@ -138,8 +138,10 @@ class TokenResponseAdversarialTest {
         assertRedeemedFailure("{\"token_type\":\"Bearer\",\"expires_in\":300}", uriBuilder);
     }
 
+    /** The last value is 2 to the power of 65 plus 3600: cut to 64 bits, it would read as one hour. */
     @ParameterizedTest(name = "expires_in = {0}")
-    @ValueSource(strings = {"\"soon\"", "300.5", "true", "{\"seconds\":300}", "[300]", "99999999999999999999"})
+    @ValueSource(strings = {"\"soon\"", "300.5", "true", "{\"seconds\":300}", "[300]", "99999999999999999999",
+            "36893488147419106832"})
     @DisplayName("Should refuse a wrong-typed or out-of-range expires_in")
     void shouldRefuseWrongTypedExpiresIn(String expiresIn, URIBuilder uriBuilder) {
         assertRedeemedFailure(VALID_PREFIX + ",\"expires_in\":" + expiresIn + "}", uriBuilder);
