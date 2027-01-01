@@ -26,9 +26,9 @@ import de.cuioss.sheriff.token.validation.security.JwkAlgorithmPreferences;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
-import java.math.BigInteger;
 import java.security.spec.InvalidKeySpecException;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Processes individual JWK objects and creates KeyInfo instances.
@@ -37,6 +37,7 @@ import java.util.Optional;
  *   <li>Processing RSA keys</li>
  *   <li>Processing EC keys</li>
  *   <li>Determining appropriate algorithms</li>
+ *   <li>Skipping a key whose {@code alg} does not fit its {@code kty} or is no signature algorithm</li>
  *   <li>Error handling and logging</li>
  * </ul>
  * @since 1.0
@@ -47,6 +48,11 @@ public class KeyProcessor {
     private static final String RSA_KEY_TYPE = "RSA";
     private static final String EC_KEY_TYPE = "EC";
     private static final String OKP_KEY_TYPE = "OKP";
+
+    /** The signature algorithms of an RSA key (RFC 7518 section 3.1). */
+    private static final Set<String> RSA_ALGORITHMS = Set.of("RS256", "RS384", "RS512", "PS256", "PS384", "PS512");
+    /** The signature algorithms of an EC key (RFC 7518 section 3.1). */
+    private static final Set<String> EC_ALGORITHMS = Set.of("ES256", "ES384", "ES512");
 
     /** Upper bound for the length of a remote JWK value rendered into a log line. */
     private static final int MAX_LOGGED_VALUE_LENGTH = 64;
@@ -150,14 +156,31 @@ public class KeyProcessor {
         // Validate algorithm if present
         if (jwkKey.alg() != null) {
             String algorithm = jwkKey.alg();
-            if (!jwkAlgorithmPreferences.isSupported(algorithm)) {
-                LOGGER.warn(WARN.JWK_INVALID_ALGORITHM, sanitize(algorithm));
+            if (!jwkAlgorithmPreferences.isSupported(algorithm) || !fitsKeyType(algorithm, keyType)) {
+                LOGGER.warn(WARN.JWK_INVALID_ALGORITHM, sanitize(algorithm), sanitize(keyType),
+                        sanitize(jwkKey.kid()));
                 securityEventCounter.increment(EventType.JWKS_JSON_PARSE_FAILED);
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * Tells whether a key of the given type can verify signatures of the given algorithm. An encryption
+     * algorithm fits no key type, whatever the configured {@link JwkAlgorithmPreferences} say.
+     *
+     * @param algorithm the {@code alg} of the key
+     * @param keyType   the {@code kty} of the key, one of the supported types
+     * @return {@code true} when the algorithm is a signature algorithm of that key type
+     */
+    private static boolean fitsKeyType(String algorithm, String keyType) {
+        return switch (keyType) {
+            case RSA_KEY_TYPE -> RSA_ALGORITHMS.contains(algorithm);
+            case EC_KEY_TYPE -> EC_ALGORITHMS.contains(algorithm);
+            default -> JwkKeyHandler.determineOkpAlgorithm().equals(algorithm);
+        };
     }
 
     /**
@@ -168,15 +191,6 @@ public class KeyProcessor {
      * @return the KeyInfo object or null if processing failed
      */
     private KeyInfo processRsaKey(JwkKey jwk, String kid) {
-        // Reject sub-2048-bit RSA keys before parsing (M1), with a clear, typed rejection event.
-        Optional<BigInteger> modulus = jwk.getModulusAsBigInteger();
-        if (modulus.isPresent() && modulus.get().bitLength() < JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS) {
-            LOGGER.warn(WARN.RSA_KEY_PARSE_FAILED, sanitize(kid),
-                    "RSA key modulus is %d bits; minimum accepted is %d bits".formatted(
-                            modulus.get().bitLength(), JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS));
-            securityEventCounter.increment(EventType.JWKS_JSON_PARSE_FAILED);
-            return null;
-        }
         try {
             var publicKey = JwkKeyHandler.parseRsaKey(jwk);
             // Determine algorithm if not specified
@@ -187,7 +201,7 @@ public class KeyProcessor {
             }
             LOGGER.debug("Parsed RSA key with ID: %s and algorithm: %s", sanitize(kid), sanitize(alg));
             return new KeyInfo(publicKey, alg, kid);
-        } catch (InvalidKeySpecException | IllegalStateException e) {
+        } catch (InvalidKeySpecException e) {
             // The parser's message can quote the rejected key material, so it is sanitised and the
             // exception object, whose stack trace would print it raw, is not attached (CWE-117)
             LOGGER.warn(WARN.RSA_KEY_PARSE_FAILED, sanitize(kid), sanitize(e.getMessage()));
@@ -223,7 +237,7 @@ public class KeyProcessor {
             }
             LOGGER.debug("Parsed EC key with ID: %s and algorithm: %s", sanitize(kid), sanitize(alg));
             return new KeyInfo(publicKey, alg, kid);
-        } catch (InvalidKeySpecException | IllegalStateException e) {
+        } catch (InvalidKeySpecException e) {
             // Sanitised message, no exception object: see processRsaKey
             LOGGER.warn(WARN.EC_KEY_PARSE_FAILED, sanitize(kid), sanitize(e.getMessage()));
             securityEventCounter.increment(EventType.JWKS_JSON_PARSE_FAILED);
@@ -246,7 +260,7 @@ public class KeyProcessor {
             String alg = jwk.alg() != null ? jwk.alg() : JwkKeyHandler.determineOkpAlgorithm();
             LOGGER.debug("Parsed OKP key with ID: %s and algorithm: %s", sanitize(kid), sanitize(alg));
             return new KeyInfo(publicKey, alg, kid);
-        } catch (InvalidKeySpecException | IllegalStateException e) {
+        } catch (InvalidKeySpecException e) {
             // Sanitised message, no exception object: see processRsaKey
             LOGGER.warn(WARN.OKP_KEY_PARSE_FAILED, sanitize(kid), sanitize(e.getMessage()));
             securityEventCounter.increment(EventType.JWKS_JSON_PARSE_FAILED);

@@ -224,7 +224,7 @@ class ErrorTextSanitizerTest {
 
         TestLoggerFactory.getTestHandler().clearRecords();
         assertTrue(new JwkKey("EC", null, null, null, null, "P-256", hostile, "AQ")
-                .getXCoordinateAsBigInteger().isEmpty(), "the hostile coordinate is not valid Base64URL");
+                .getXCoordinateAsBytes().isEmpty(), "the hostile coordinate is not valid Base64URL");
         LogAsserts.assertSingleLogMessagePresent(TestLogLevel.WARN,
                 TransportLogMessages.WARN.INVALID_BASE64_URL_ENCODING.format(expected));
     }

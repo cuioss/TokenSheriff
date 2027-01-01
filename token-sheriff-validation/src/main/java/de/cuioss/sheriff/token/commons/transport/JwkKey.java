@@ -111,32 +111,25 @@ String y      // EC y coordinate (Base64url-encoded, EC only)
     }
 
     /**
-     * Gets the EC x coordinate as BigInteger with Base64 URL decoding and validation.
-     * 
-     * @return Optional containing the decoded x coordinate as BigInteger, empty if null or invalid
-     */
-    public Optional<BigInteger> getXCoordinateAsBigInteger() {
-        return decodeBase64UrlToBigInteger(x);
-    }
-
-    /**
-     * Gets the EC y coordinate as BigInteger with Base64 URL decoding and validation.
-     * 
-     * @return Optional containing the decoded y coordinate as BigInteger, empty if null or invalid
-     */
-    public Optional<BigInteger> getYCoordinateAsBigInteger() {
-        return decodeBase64UrlToBigInteger(y);
-    }
-
-    /**
      * Gets the x coordinate as raw bytes with Base64 URL decoding and validation.
-     * This is needed for OKP (Octet Key Pair) keys where the x coordinate
-     * represents the raw public key bytes rather than a BigInteger coordinate.
+     * This is needed for OKP (Octet Key Pair) keys, where the x coordinate
+     * represents the raw public key bytes rather than a BigInteger coordinate, and to
+     * compare the length of an EC coordinate with the field of its curve.
      *
      * @return Optional containing the decoded x coordinate as byte array, empty if null or invalid
      */
     public Optional<byte[]> getXCoordinateAsBytes() {
         return decodeBase64UrlToBytes(x);
+    }
+
+    /**
+     * Gets the y coordinate as raw bytes with Base64 URL decoding and validation, to compare the
+     * length of an EC coordinate with the field of its curve.
+     *
+     * @return Optional containing the decoded y coordinate as byte array, empty if null or invalid
+     */
+    public Optional<byte[]> getYCoordinateAsBytes() {
+        return decodeBase64UrlToBytes(y);
     }
 
     /**

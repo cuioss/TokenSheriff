@@ -83,10 +83,9 @@ public class JwkAlgorithmPreferences {
     private static List<String> getDefaultSupportedAlgorithms() {
         LOGGER.debug("Getting default supported JWK algorithms");
 
-        // Algorithms that can be parsed and loaded from JWK objects
-        // Includes both signature algorithms and JWE key management algorithms
-        return List.of("RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "EdDSA", "PS256", "PS384", "PS512",
-                "RSA-OAEP", "RSA-OAEP-256", "ECDH-ES");
+        // Signature algorithms only: the keys of a key set verify tokens, so a key published for
+        // encryption has no use here
+        return List.of("RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "EdDSA", "PS256", "PS384", "PS512");
     }
 
     /**

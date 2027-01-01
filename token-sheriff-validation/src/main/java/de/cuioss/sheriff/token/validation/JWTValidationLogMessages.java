@@ -262,7 +262,7 @@ public final class JWTValidationLogMessages {
         public static final LogRecord JWK_INVALID_ALGORITHM = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(120)
-                .template("Invalid or unsupported algorithm: %s")
+                .template("Invalid or unsupported algorithm: %s for a key of type %s with the key ID: %s")
                 .build();
 
         public static final LogRecord BACKGROUND_REFRESH_FAILED = LogRecordModel.builder()

@@ -74,7 +74,7 @@ For more details about security events related to these log messages, see the Se
 |TokenSheriff-117 |JWKS |JWK is missing required field 'kty' |Logged when a JWK key is missing the required 'kty' parameter
 |TokenSheriff-118 |JWKS |Unsupported key type: %s |Logged when an unsupported JWK key type is encountered
 |TokenSheriff-119 |JWKS |Key ID exceeds maximum length: %s |Logged when a JWK key ID exceeds the maximum allowed length
-|TokenSheriff-120 |JWKS |Invalid or unsupported algorithm: %s |Logged when an invalid or unsupported algorithm is encountered in a JWK
+|TokenSheriff-120 |JWKS |Invalid or unsupported algorithm: %s for a key of type %s with the key ID: %s |Logged when the `alg` of a JWK is not supported, is no signature algorithm or does not fit the key type (`kty`) of the key. The key is skipped. The remote values are sanitised before they are logged
 |TokenSheriff-122 |JWKS |Background JWKS refresh failed: %s |Logged when background JWKS refresh operation fails, an exchange that ran into its deadline and a successful answer without a key set (such as a 204, with the fixed text "the key server answered without a key set") included
 |TokenSheriff-123 |JWKS |Failed to resolve JWKS URI from well-known resolver |Logged when JWKS URI resolution fails from well-known discovery
 |TokenSheriff-124 |JWKS |JWKS object is null |Logged when JWKS object validation fails due to null object

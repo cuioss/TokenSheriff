@@ -91,8 +91,8 @@ public class JwksParser {
         try {
             Jwks jwks = dslJson.deserialize(Jwks.class, bytes, bytes.length);
             if (jwks != null && jwks.keys() != null) {
-                // We have a valid JWKS with keys field, let parseJwks handle validation and logging
-                return parseJwks(jwks);
+                // We have a valid JWKS with keys field, let parse(Jwks) handle validation and logging
+                return parse(jwks);
             }
             jwksParsed = jwks != null;  // Remember if we parsed a JWKS structure
         } catch (IOException | ArrayIndexOutOfBoundsException e) {
@@ -124,8 +124,7 @@ public class JwksParser {
 
         // If we successfully parsed a JWKS but it had no keys field
         if (jwksParsed) {
-            LOGGER.warn(JWTValidationLogMessages.WARN.JWKS_OBJECT_NULL);
-            securityEventCounter.increment(EventType.JWKS_JSON_PARSE_FAILED);
+            reportMissingKeys();
         } else {
             // If both parsing attempts failed with no IOException, it's likely a structure issue
             LOGGER.warn(JWTValidationLogMessages.WARN.JWKS_KEYS_ARRAY_EMPTY);
@@ -135,18 +134,31 @@ public class JwksParser {
     }
 
     /**
-     * Internal method to parse a Jwks object into individual JWK objects.
-     * <p>
-     * The caller guarantees a non-null JWKS with a non-null keys array. This is the single
-     * validation path for the keys array: emptiness, size limits, and per-key structure are
-     * each checked (and logged) in exactly one place.
-     *
-     * @param jwks the JWKS object to parse
-     * @return a list of parsed JWK objects, empty if validation fails
+     * Reports a key set without a {@code keys} array.
      */
-    private List<JwkKey> parseJwks(Jwks jwks) {
+    private void reportMissingKeys() {
+        LOGGER.warn(JWTValidationLogMessages.WARN.JWKS_OBJECT_NULL);
+        securityEventCounter.increment(EventType.JWKS_JSON_PARSE_FAILED);
+    }
+
+    /**
+     * Validates a key set that was already read into a {@link Jwks} and returns its keys.
+     * <p>
+     * This is the single validation path for the keys array, for a key set given as text and for one
+     * loaded as an object: absence, emptiness, size limits, and per-key structure are each checked
+     * (and logged) in exactly one place. A {@code null} element is skipped.
+     *
+     * @param jwks the JWKS object to validate
+     * @return a list of JWK objects, empty if validation fails
+     */
+    public List<JwkKey> parse(Jwks jwks) {
         List<JwkKey> result = new ArrayList<>();
         List<JwkKey> keysArray = jwks.keys();
+
+        if (keysArray == null) {
+            reportMissingKeys();
+            return result;
+        }
 
         if (keysArray.isEmpty()) {
             LOGGER.warn(JWTValidationLogMessages.WARN.JWKS_KEYS_ARRAY_EMPTY);

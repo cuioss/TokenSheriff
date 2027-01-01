@@ -71,6 +71,11 @@ public final class JwkKeyHandler {
     private static final String EDDSA_ALGORITHM = "EdDSA";
     private static final Set<String> SUPPORTED_OKP_CURVES = Set.of("Ed25519", "Ed448");
 
+    /** Octets of an Ed25519 public key (RFC 8032 section 5.1.5). */
+    private static final int ED25519_KEY_LENGTH = 32;
+    /** Octets of an Ed448 public key (RFC 8032 section 5.2.5). */
+    private static final int ED448_KEY_LENGTH = 57;
+
     // Cache for KeyFactory instances to improve performance
     private static final Map<String, KeyFactory> KEY_FACTORY_CACHE = new ConcurrentHashMap<>();
 
@@ -99,37 +104,87 @@ public final class JwkKeyHandler {
 
         // Create RSA public key
         RSAPublicKeySpec spec = new RSAPublicKeySpec(modulus, exponent);
-        KeyFactory factory = getKeyFactory(RSA_KEY_TYPE);
-        return factory.generatePublic(spec);
+        return generatePublicKey(getKeyFactory(RSA_KEY_TYPE), spec);
     }
 
 
     /**
      * Parse an EC key from a JwkKey record.
+     * <p>
+     * The point is checked here, and not left to the JCE provider: a coordinate must not be longer than
+     * the field and must be smaller than the field prime, and the point must lie on the curve. An
+     * off-curve point can verify no signature and would enable the invalid curve attack in an ECDH key
+     * agreement. A coordinate shorter than the field is accepted, because some issuers drop leading zero
+     * octets although RFC 7518 section 6.2.1.2 asks for the full length.
      *
      * @param jwk the JwkKey record containing EC parameters
      * @return the EC public key
-     * @throws InvalidKeySpecException if the key specification is invalid
+     * @throws InvalidKeySpecException if the curve is not supported, a coordinate does not fit the curve or
+     *                                 the point does not lie on it
      */
     public static PublicKey parseEcKey(JwkKey jwk) throws InvalidKeySpecException {
         // Use JwkKey's transformation methods with proper validation
         String curve = jwk.getCrv()
                 .orElseThrow(() -> new InvalidKeySpecException(MESSAGE.formatted("crv")));
-        BigInteger x = jwk.getXCoordinateAsBigInteger()
+        byte[] x = jwk.getXCoordinateAsBytes()
                 .orElseThrow(() -> new InvalidKeySpecException(MESSAGE.formatted("x")));
-        BigInteger y = jwk.getYCoordinateAsBigInteger()
+        byte[] y = jwk.getYCoordinateAsBytes()
                 .orElseThrow(() -> new InvalidKeySpecException(MESSAGE.formatted("y")));
 
-        // Create EC point
-        ECPoint point = new ECPoint(x, y);
-
-        // Get EC parameter spec for the curve
         ECParameterSpec params = getEcParameterSpec(curve);
+        if (!(params.getCurve().getField() instanceof ECFieldFp field)) {
+            throw new InvalidKeySpecException("EC curve " + curve + " has no prime field");
+        }
+        ECPoint point = new ECPoint(toFieldElement(x, "x", curve, field.getP()),
+                toFieldElement(y, "y", curve, field.getP()));
+        requirePointOnCurve(point, curve, params.getCurve(), field.getP());
 
-        // Create EC public key
-        ECPublicKeySpec spec = new ECPublicKeySpec(point, params);
-        KeyFactory factory = getKeyFactory(EC_KEY_TYPE);
-        return factory.generatePublic(spec);
+        return generatePublicKey(getKeyFactory(EC_KEY_TYPE), new ECPublicKeySpec(point, params));
+    }
+
+    /**
+     * Reads a coordinate as an element of the prime field of its curve.
+     *
+     * @param octets the decoded coordinate
+     * @param name   the JWK member, {@code x} or {@code y}
+     * @param curve  the JWK curve name
+     * @param prime  the field prime
+     * @return the coordinate
+     * @throws InvalidKeySpecException if the coordinate is longer than the field or not smaller than the prime
+     */
+    private static BigInteger toFieldElement(byte[] octets, String name, String curve, BigInteger prime)
+            throws InvalidKeySpecException {
+        int fieldLength = (prime.bitLength() + 7) / 8;
+        if (octets.length > fieldLength) {
+            throw new InvalidKeySpecException("EC coordinate '%s' has %s bytes; curve %s allows %s".formatted(
+                    name, octets.length, curve, fieldLength));
+        }
+        BigInteger value = new BigInteger(1, octets);
+        if (value.compareTo(prime) >= 0) {
+            throw new InvalidKeySpecException("EC coordinate '%s' is not below the field prime of %s".formatted(
+                    name, curve));
+        }
+        return value;
+    }
+
+    /**
+     * Verifies the curve equation {@code y^2 == x^3 + a*x + b (mod p)}.
+     *
+     * @param point     the point, with both coordinates in {@code [0, p)}
+     * @param curveName the JWK curve name
+     * @param curve     the curve
+     * @param prime     the field prime {@code p}
+     * @throws InvalidKeySpecException if the point does not lie on the curve
+     */
+    private static void requirePointOnCurve(ECPoint point, String curveName, EllipticCurve curve, BigInteger prime)
+            throws InvalidKeySpecException {
+        BigInteger x = point.getAffineX();
+        BigInteger y = point.getAffineY();
+        BigInteger left = y.multiply(y).mod(prime);
+        BigInteger right = x.multiply(x).add(curve.getA()).multiply(x).add(curve.getB()).mod(prime);
+        if (!left.equals(right)) {
+            throw new InvalidKeySpecException("EC point does not lie on curve " + curveName);
+        }
     }
 
     /**
@@ -139,11 +194,13 @@ public final class JwkKeyHandler {
      * <p>
      * The key reconstruction follows the EdDSA public key format:
      * the {@code x} field contains the raw public key bytes in little-endian order,
-     * with the sign bit encoded in the most significant bit of the last byte.
+     * with the sign bit encoded in the most significant bit of the last byte. It must hold exactly
+     * 32 bytes for Ed25519 and 57 bytes for Ed448 (RFC 8032).
      *
      * @param jwk the JwkKey record containing OKP parameters (crv, x)
      * @return the parsed EdDSA public key
-     * @throws InvalidKeySpecException if the key specification is invalid or the curve is unsupported
+     * @throws InvalidKeySpecException if the key specification is invalid, the curve is unsupported or
+     *                                 {@code x} does not have the length of the curve
      */
     public static PublicKey parseOkpKey(JwkKey jwk) throws InvalidKeySpecException {
         // Validate curve
@@ -158,6 +215,12 @@ public final class JwkKeyHandler {
         byte[] rawBytes = jwk.getXCoordinateAsBytes()
                 .orElseThrow(() -> new InvalidKeySpecException(MESSAGE.formatted("x")));
 
+        int expectedLength = "Ed25519".equals(curve) ? ED25519_KEY_LENGTH : ED448_KEY_LENGTH;
+        if (rawBytes.length != expectedLength) {
+            throw new InvalidKeySpecException("OKP 'x' has %s bytes; curve %s requires %s".formatted(
+                    rawBytes.length, curve, expectedLength));
+        }
+
         // Reconstruct EdECPublicKey from raw bytes (RFC 8032 encoding)
         // The last byte contains the sign bit in its MSB
         boolean xOdd = (rawBytes[rawBytes.length - 1] & 0x80) != 0;
@@ -168,15 +231,8 @@ public final class JwkKeyHandler {
         reverseByteArray(yBytes);
         BigInteger y = new BigInteger(1, yBytes);
 
-        try {
-            NamedParameterSpec paramSpec = new NamedParameterSpec(curve);
-            EdECPoint point = new EdECPoint(xOdd, y);
-            EdECPublicKeySpec keySpec = new EdECPublicKeySpec(paramSpec, point);
-            KeyFactory factory = getKeyFactory(EDDSA_ALGORITHM);
-            return factory.generatePublic(keySpec);
-        } catch (IllegalStateException e) {
-            throw new InvalidKeySpecException("Failed to reconstruct EdDSA public key for curve " + curve, e);
-        }
+        EdECPublicKeySpec keySpec = new EdECPublicKeySpec(new NamedParameterSpec(curve), new EdECPoint(xOdd, y));
+        return generatePublicKey(getKeyFactory(EDDSA_ALGORITHM), keySpec);
     }
 
     /**
@@ -263,6 +319,30 @@ public final class JwkKeyHandler {
             return published != null ? published : created;
         } catch (NoSuchAlgorithmException e) {
             throw new InvalidKeySpecException("Failed to create KeyFactory for " + algorithm, e);
+        }
+    }
+
+    /**
+     * Generates a public key, the one place where this class calls a key factory. Package-private so that a
+     * test can pass a factory that fails.
+     *
+     * @param factory the key factory
+     * @param spec    the key specification, built from remote input
+     * @return the public key
+     * @throws InvalidKeySpecException if the factory refuses the specification, with a checked exception or
+     *                                 with an unchecked one
+     */
+    static PublicKey generatePublicKey(KeyFactory factory, KeySpec spec) throws InvalidKeySpecException {
+        try {
+            return factory.generatePublic(spec);
+        }
+        // A key factory of a security provider reports a value it cannot take with an unchecked exception
+        // outside its contract (the JDK raised a plain RuntimeException for an over-long EC coordinate).
+        // The value comes from a remote key, so it must end in the refusal every caller handles.
+        // cui-rewrite:disable InvalidExceptionUsageRecipe
+        catch (RuntimeException e) {
+            throw new InvalidKeySpecException("The key factory for %s refused the key".formatted(
+                    factory.getAlgorithm()), e);
         }
     }
 

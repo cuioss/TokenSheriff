@@ -337,10 +337,22 @@ public class JweTestTokenFactory {
      */
     public static String createCompressedJweFromPlaintext(byte[] plaintext, PublicKey encryptionKey,
             String alg, String enc) {
-        try {
-            // Compress
-            byte[] compressed = deflateCompress(plaintext);
+        return createJweFromCompressedContent(deflateCompress(plaintext), encryptionKey, alg, enc);
+    }
 
+    /**
+     * Creates a JWE (zip=DEF) whose encrypted content is the given stream as it is, so that a test can use one
+     * that is no valid raw DEFLATE stream.
+     *
+     * @param compressed    the content to encrypt without compressing it
+     * @param encryptionKey the public key to encrypt the CEK (RSA)
+     * @param alg           the JWE key-management algorithm (e.g., "RSA-OAEP")
+     * @param enc           the JWE content-encryption algorithm (e.g., "A256GCM")
+     * @return the JWE compact serialization string
+     */
+    public static String createJweFromCompressedContent(byte[] compressed, PublicKey encryptionKey,
+            String alg, String enc) {
+        try {
             // Build header with zip
             Map<String, String> headerMap = new LinkedHashMap<>();
             headerMap.put("alg", alg);

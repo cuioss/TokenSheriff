@@ -76,13 +76,13 @@ class JwkAlgorithmPreferencesTest {
 
         assertTrue(defaultAlgorithms.contains("EdDSA"));
 
-        // JWE key management algorithms
-        assertTrue(defaultAlgorithms.contains("RSA-OAEP"));
-        assertTrue(defaultAlgorithms.contains("RSA-OAEP-256"));
-        assertTrue(defaultAlgorithms.contains("ECDH-ES"));
+        // JWE key management algorithms verify no signature
+        assertFalse(defaultAlgorithms.contains("RSA-OAEP"));
+        assertFalse(defaultAlgorithms.contains("RSA-OAEP-256"));
+        assertFalse(defaultAlgorithms.contains("ECDH-ES"));
 
         // Verify total count
-        assertEquals(13, defaultAlgorithms.size());
+        assertEquals(10, defaultAlgorithms.size());
     }
 
     @Test
