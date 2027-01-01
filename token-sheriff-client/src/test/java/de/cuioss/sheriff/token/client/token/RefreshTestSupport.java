@@ -128,14 +128,19 @@ abstract class RefreshTestSupport {
         return new StoredToken(Generators.letterStrings(20, 40).next(), refreshToken, idToken, null, null, null);
     }
 
+    /** The four arguments of one {@link RevocationClient#revoke} call. */
+    record Revocation(String endpoint, String token, String tokenTypeHint,
+    ClientAuthentication clientAuthentication) {
+    }
+
     /**
-     * Records the tokens passed to {@link RevocationClient#revoke} without issuing any HTTP, so a
+     * Records every argument passed to {@link RevocationClient#revoke} without issuing any HTTP, so a
      * wired reuse test asserts the RFC 7009 revocation was driven without standing up a second live
      * endpoint.
      */
-    static final class RecordingRevocationClient extends RevocationClient {
+    static class RecordingRevocationClient extends RevocationClient {
 
-        private final List<String> revokedTokens = Collections.synchronizedList(new ArrayList<>());
+        private final List<Revocation> calls = Collections.synchronizedList(new ArrayList<>());
 
         RecordingRevocationClient(ClientConfiguration configuration) {
             super(configuration);
@@ -144,71 +149,50 @@ abstract class RefreshTestSupport {
         @Override
         public void revoke(String revocationEndpoint, String token, String tokenTypeHint,
                 ClientAuthentication clientAuthentication) {
-            revokedTokens.add(token);
+            calls.add(new Revocation(revocationEndpoint, token, tokenTypeHint, clientAuthentication));
+        }
+
+        /** Every call, in order, with all four arguments. */
+        List<Revocation> calls() {
+            synchronized (calls) {
+                return List.copyOf(calls);
+            }
         }
 
         boolean revoked(String token) {
-            return revokedTokens.contains(token);
+            return calls().stream().anyMatch(call -> token.equals(call.token()));
         }
 
         boolean revokedAny() {
-            return !revokedTokens.isEmpty();
+            return !calls().isEmpty();
         }
     }
 
     /**
-     * Records the attempted revocation and then throws, so a wired reuse test can assert the
-     * best-effort {@code catch (TransportException)} in {@code revokeAndClearFailClosed} still fails
-     * closed: the reuse signal propagates and the store is cleared even when the RFC 7009 revocation
-     * fails.
-     * <p>
-     * The thrown type is {@link TransportException} because that is the only type
-     * {@link RevocationClient#revoke} declares — a double that threw an undeclared type would be
-     * asserting against a contract the production API does not offer.
+     * Records the attempted revocation and then throws. The default failure is the
+     * {@link TransportException} {@link RevocationClient#revoke} declares, which the manager's best-effort
+     * revocation absorbs. {@link RevocationClient} is a non-final class with an overridable {@code revoke},
+     * so a real implementation may also throw an unchecked exception of another type: a test passes one to
+     * pin that the fail-closed store clear still runs on that path.
      */
-    static final class ThrowingRevocationClient extends RevocationClient {
+    static final class ThrowingRevocationClient extends RecordingRevocationClient {
 
-        private final List<String> attemptedTokens = Collections.synchronizedList(new ArrayList<>());
+        private final RuntimeException failure;
 
         ThrowingRevocationClient(ClientConfiguration configuration) {
+            this(configuration, new TransportException("simulated AS revocation failure"));
+        }
+
+        ThrowingRevocationClient(ClientConfiguration configuration, RuntimeException failure) {
             super(configuration);
+            this.failure = failure;
         }
 
         @Override
         public void revoke(String revocationEndpoint, String token, String tokenTypeHint,
                 ClientAuthentication clientAuthentication) {
-            attemptedTokens.add(token);
-            throw new TransportException("simulated AS revocation failure");
-        }
-
-        boolean attempted(String token) {
-            return attemptedTokens.contains(token);
-        }
-    }
-
-    /**
-     * Revocation client whose {@code revoke} fails with an <em>unchecked</em> exception rather than the
-     * declared {@link TransportException}. {@link RevocationClient} is a non-final class with an
-     * overridable {@code revoke}, so nothing stops a real implementation from doing the same; this
-     * double pins that the fail-closed store clear still runs on that path.
-     */
-    static final class UncheckedThrowingRevocationClient extends RevocationClient {
-
-        private final List<String> attemptedTokens = Collections.synchronizedList(new ArrayList<>());
-
-        UncheckedThrowingRevocationClient(ClientConfiguration configuration) {
-            super(configuration);
-        }
-
-        @Override
-        public void revoke(String revocationEndpoint, String token, String tokenTypeHint,
-                ClientAuthentication clientAuthentication) {
-            attemptedTokens.add(token);
-            throw new IllegalStateException("simulated unchecked revocation-client failure");
-        }
-
-        boolean attempted(String token) {
-            return attemptedTokens.contains(token);
+            super.revoke(revocationEndpoint, token, tokenTypeHint, clientAuthentication);
+            throw failure;
         }
     }
 }

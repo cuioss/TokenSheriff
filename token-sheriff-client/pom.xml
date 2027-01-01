@@ -323,32 +323,33 @@
                      public production API purely to feed a build gate; and pattern-derived entries such
                      as `..flow.Refresh*` / `..flow.Redeemed*`, which are incomplete — they miss
                      token.RotationResult, token.RefreshTokenFamily, lifecycle.RefreshScheduler,
-                     lifecycle.InMemoryTokenStore and lifecycle.RefreshDisposition, all of which are on the
-                     refresh path but named and packaged outside that shape. Fifteen explicit dotted FQCNs,
-                     no wildcards.
+                     lifecycle.InMemoryTokenStore, lifecycle.TokenLifecycleManager, lifecycle.StoredToken and
+                     lifecycle.RevocationClient, all of which are on the refresh path but named outside
+                     that shape. Explicit dotted FQCNs, no wildcards.
 
-                     Why token.TokenErrorResponse is deliberately NOT in the list, even though the
-                     credential-rejected classification parses through it: adding it would make "Token"
-                     a guarded first camel-word in the token package, and leg (b) of the guard would
-                     then demand flow.TokenEndpointClient, token.TokenResponse and
-                     lifecycle.TokenLifecycleManager here as well — three large classes pulled under
-                     BRANCH >= 0.80 / INSTRUCTION >= 0.90 as a side effect of a four-line DTO. The
-                     classification decision the gate cares about lives in flow.RefreshFailureClassification
-                     and flow.CredentialRejectedException, both of which ARE listed.
+                     Why four Token* classes are deliberately NOT in the list: lifecycle.TokenLifecycleManager
+                     makes "Token" a guarded first camel-word, so leg (b) of the guard would also demand
+                     flow.TokenEndpointClient, token.TokenResponse, token.TokenErrorResponse and
+                     token.TokenValidationBridge. Every grant uses them and none of them decides what a
+                     refresh means for the session. RefreshPathCoverageGuardTest names them, each with its
+                     reason, in its exemption map NOT_REFRESH_PATH; a new Token* class is not in that map and
+                     fails the build until it is listed here or exempted there.
 
                      A hand-maintained list is only safe because it is guarded.
-                     RefreshPathCoverageGuardTest fails the build on BOTH drift directions: (a) an INERT
+                     RefreshPathCoverageGuardTest fails the build on both drift directions and on a stale exemption: (a) an INERT
                      entry — a listed FQCN that binds to no class, i.e. the misspelling case above that
                      jacoco itself reports as a silent green; and (b) a MISSING sibling — a refresh-path
-                     class that exists but was never added here. An edit to this block therefore can no
+                     class that exists but was never added here; and (c) an exemption that names no class, a
+                     listed class, or one leg (b) would not demand. An edit to this block therefore can no
                      longer silently produce a false green.
 
                      Accepted residual risk: leg (b) demands a class only when its package is one of the
                      guarded packages AND its first camel-case word is one the list already uses. A
                      refresh-path class therefore escapes leg (b) as soon as EITHER condition fails on
                      its own — an unmatched name inside a guarded package escapes just as surely as a
-                     matched name outside the guarded packages — and must be added here by hand. Leg (a)
-                     is unaffected — it catches every inert entry. -->
+                     matched name outside the guarded packages — and must be added here by hand. So does a
+                     nested class, which leg (b) does not judge; lifecycle.RefreshDisposition.WriteOutcome is
+                     listed by hand for that reason. Leg (a) is unaffected — it catches every inert entry. -->
                 <executions>
                     <execution>
                         <id>refresh-path-coverage-check</id>
@@ -373,9 +374,13 @@
                                         <include>de.cuioss.sheriff.token.client.token.RotationResult</include>
                                         <include>de.cuioss.sheriff.token.client.token.RefreshTokenFamily</include>
                                         <include>de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.StoredToken</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.RevocationClient</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition.WriteOutcome</include>
                                     </includes>
                                     <limits>
                                         <limit>

@@ -155,6 +155,8 @@ class RefreshLifecycleSpecIT extends BaseIntegrationTest {
                 () -> assertEquals(List.of("refresh_token", "refresh_token"),
                         revocationClient.recordedTokenTypeHints(),
                         "both RFC 7009 revocations must be hinted as a refresh token"),
+                () -> assertEquals(0, revocationClient.recordedFailureCount(),
+                        "Keycloak must have accepted both revocations at the endpoint it advertises"),
                 () -> assertEquals(original.refreshToken(), revoked.getFirst(),
                         "the replayed token is revoked first: that is what a family-wide server keys on"),
                 () -> assertNotEquals(original.refreshToken(), revoked.get(1),

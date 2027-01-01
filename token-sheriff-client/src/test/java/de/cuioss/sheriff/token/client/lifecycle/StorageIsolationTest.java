@@ -22,11 +22,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,6 +44,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnableGeneratorController
 @DisplayName("TokenStore cross-session isolation")
 class StorageIsolationTest {
+
+    private static final int THREADS = 16;
+    private static final long WAIT_SECONDS = 10;
 
     @Test
     @DisplayName("Should keep each session's token isolated from every other session")
@@ -62,42 +68,61 @@ class StorageIsolationTest {
     }
 
     @Test
-    @DisplayName("Should keep every session's token intact under concurrent multi-session access")
+    @DisplayName("Should keep every session's token intact under concurrent store, retrieve and remove")
     void shouldRemainConsistentUnderConcurrency() throws Exception {
         var store = new InMemoryTokenStore();
         int sessions = 64;
-        List<String> sessionIds = new ArrayList<>();
-        var expected = new ConcurrentHashMap<String, StoredToken>();
+        Map<String, StoredToken> kept = new LinkedHashMap<>();
+        Map<String, StoredToken> removed = new LinkedHashMap<>();
         for (int i = 0; i < sessions; i++) {
-            String sessionId = "session-" + i + "-" + Generators.letterStrings(5, 10).next();
-            sessionIds.add(sessionId);
-            expected.put(sessionId,
-                    new StoredToken(Generators.letterStrings(20, 40).next(), null, null, null, null, null));
+            kept.put("kept-" + i, bundle());
+            removed.put("removed-" + i, bundle());
         }
 
-        ExecutorService pool = Executors.newFixedThreadPool(16);
-        var start = new CountDownLatch(1);
-        for (String sessionId : sessionIds) {
-            pool.submit(() -> {
-                awaitQuietly(start);
-                store.store(sessionId, expected.get(sessionId));
-            });
-        }
-        start.countDown();
-        pool.shutdown();
-        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS), "all stores complete");
+        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        var start = new CyclicBarrier(THREADS);
+        List<Future<Optional<StoredToken>>> retrievals = new ArrayList<>();
+        List<Future<Optional<StoredToken>>> removals = new ArrayList<>();
+        try {
+            for (int i = 0; i < THREADS; i++) {
+                pool.submit(() -> start.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            }
+            kept.forEach((id, token) -> retrievals.add(pool.submit(() -> {
+                store.store(id, token);
+                return store.retrieve(id);
+            })));
+            removed.forEach((id, token) -> removals.add(pool.submit(() -> {
+                store.store(id, token);
+                return store.remove(id);
+            })));
 
-        assertAll("every session intact",
-                sessionIds.stream().map(id -> () ->
-                        assertEquals(expected.get(id), store.retrieve(id).orElseThrow(),
-                                "session " + id + " retains its own token")));
+            assertEquals(optionals(kept), results(retrievals), "every session retrieves its own token");
+            assertEquals(optionals(removed), results(removals), "every removal hands back its session's token");
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertAll("the store after every task",
+                () -> kept.forEach((id, token) -> assertEquals(Optional.of(token), store.retrieve(id),
+                        "session " + id + " retains its own token")),
+                () -> removed.keySet().forEach(id -> assertEquals(Optional.empty(), store.retrieve(id),
+                        "session " + id + " is gone")));
     }
 
-    private static void awaitQuietly(CountDownLatch latch) {
-        try {
-            latch.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+    private static StoredToken bundle() {
+        return new StoredToken(Generators.letterStrings(20, 40).next(), null, null, null, null, null);
+    }
+
+    private static List<Optional<StoredToken>> optionals(Map<String, StoredToken> tokens) {
+        return tokens.values().stream().map(Optional::of).toList();
+    }
+
+    /** Reads every future, so an exception in a task fails the test. */
+    private static List<Optional<StoredToken>> results(List<Future<Optional<StoredToken>>> futures) throws Exception {
+        List<Optional<StoredToken>> results = new ArrayList<>();
+        for (Future<Optional<StoredToken>> future : futures) {
+            results.add(future.get(WAIT_SECONDS, TimeUnit.SECONDS));
         }
+        return results;
     }
 }

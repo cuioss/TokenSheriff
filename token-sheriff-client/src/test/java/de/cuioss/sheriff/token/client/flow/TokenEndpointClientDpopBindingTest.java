@@ -31,6 +31,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -122,6 +123,19 @@ class TokenEndpointClientDpopBindingTest {
 
         assertTrue(thrown.getMessage().contains("does not match the DPoP proof-key thumbprint"),
                 "the rejection must name the jkt mismatch, but was: " + thrown.getMessage());
+    }
+
+    @ParameterizedTest
+    @EnumSource(NearMiss.class)
+    @DisplayName("a cnf.jkt that differs in the case of one letter or by a trailing space is rejected")
+    void shouldRejectNearMissOfJktUnderDpopConstraint(NearMiss nearMiss, URIBuilder uriBuilder) {
+        SenderConstraint constraint = dpopConstraint();
+        moduleDispatcher.respondWith(tokenResponse(jws(cnfPayload(nearMiss.of(jktOf(constraint)))), "DPoP"));
+
+        RedeemedResponseException thrown = redeemExpectingRedeemedRejection(uriBuilder, constraint);
+
+        assertTrue(thrown.getMessage().contains("does not match the DPoP proof-key thumbprint"),
+                "the jkt is compared exactly, but the rejection was: " + thrown.getMessage());
     }
 
     @Test
