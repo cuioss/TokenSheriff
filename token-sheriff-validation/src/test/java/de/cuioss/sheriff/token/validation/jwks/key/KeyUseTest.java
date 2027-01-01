@@ -15,6 +15,9 @@
  */
 package de.cuioss.sheriff.token.validation.jwks.key;
 
+import java.util.regex.Matcher;
+import java.util.stream.Stream;
+
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages.WARN;
@@ -32,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.FieldSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,6 +62,10 @@ class KeyUseTest {
                 "\"key_ops\":[\"encrypt\"]",
                 "\"key_ops\":[]",
                 "\"key_ops\":[null]",
+                "\"key_ops\":[1]",
+                "\"key_ops\":\"verify\"",
+                "\"use\":5",
+                "\"use\":[\"sig\"]",
                 "\"use\":\"sig\",\"key_ops\":[\"wrapKey\"]",
                 "\"use\":\"enc\",\"key_ops\":[\"verify\"]"
         })
@@ -87,6 +95,27 @@ class KeyUseTest {
                     () -> assertTrue(loader.getKeyInfo(KID).isPresent(), "the key must be installed"),
                     () -> assertEquals(LoaderStatus.OK, loader.getLoaderStatus()));
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("oddMembers")
+    @DisplayName("Should load the good key beside a key with an odd member")
+    void shouldLoadTheGoodKeyBesideAnOddOne(String members) {
+        String odd = keySet(Algorithm.RS256, members);
+        String good = InMemoryKeyMaterialHandler.createJwks(Algorithm.ES256, "good-key");
+        String both = odd.substring(0, odd.lastIndexOf(']')) + "," + good.substring(good.indexOf('[') + 1);
+
+        JwksLoader loader = load(both);
+
+        assertTrue(loader.getKeyInfo("good-key").isPresent(), both.substring(0, Math.min(both.length(), 200)));
+    }
+
+    static Stream<String> oddMembers() {
+        String longText = "\"" + "A".repeat(20_000) + "\"";
+        return Stream.of("\"use\":5", "\"use\":{\"a\":[]}", "\"key_ops\":\"verify\"", "\"key_ops\":[1,{}]", "\"d\":null",
+                "\"d\":-1.5e3", "\"k\":\"a\\qb\"", "\"use\":[[[1]]]",
+                "\"d\":true", "\"d\":" + longText, "\"oth\":[{\"d\":" + longText + "}]",
+                "\"oth\":[\"]\",\"\\\"]\",{\"a\":\"}\"}]", "\"oth\":" + "[".repeat(50_000) + "]".repeat(50_000));
     }
 
     @Nested
@@ -154,6 +183,6 @@ class KeyUseTest {
     private static String keySet(Algorithm algorithm, String members) {
         String jwks = InMemoryKeyMaterialHandler.createDefaultJwks(algorithm);
         assertTrue(jwks.contains("\"kty\""), jwks);
-        return jwks.replaceFirst("\"kty\"", members.replace("$", "\\$") + ",\"kty\"");
+        return jwks.replaceFirst("\"kty\"", Matcher.quoteReplacement(members + ",\"kty\""));
     }
 }

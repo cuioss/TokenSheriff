@@ -42,6 +42,7 @@ import java.util.regex.Pattern;
  * {@link #getXCoordinateAsBytes()})
  * <p>
  * {@code use} and {@code key_ops} say what a key is published for, see {@link #isForSignatureVerification()}.
+ * A member of the wrong JSON type makes its own key unusable and leaves the other keys of a set alone.
  * Private members are not read: {@link #hasPrivateMember()} tells that one was there.
  * <p>
  * The kty field is nullable to support permissive JSON parsing - business rule
@@ -60,8 +61,9 @@ String e,     // RSA exponent (Base64url-encoded, RSA only)
 String crv,   // Curve: "P-256", "P-384", "P-521" for EC, "Ed25519", "Ed448" for OKP
 String x,     // EC x coordinate or OKP public key (Base64url-encoded)
 String y,     // EC y coordinate (Base64url-encoded, EC only)
+@JsonAttribute(converter = JwkUseConverter.class)
 @Nullable String use,  // Intended use: "sig" or "enc" (RFC 7517 section 4.2, optional)
-@JsonAttribute(name = "key_ops")
+@JsonAttribute(name = "key_ops", converter = JwkKeyOpsConverter.class)
 @Nullable List<String> keyOps,  // Permitted operations, such as "verify" (RFC 7517 section 4.3, optional)
 @JsonAttribute(name = "d", alternativeNames = {"p", "q", "dp", "dq", "qi", "oth", "k"}, converter = JwkPrivateMemberConverter.class)
 @Nullable Boolean privateMember  // TRUE when one of PRIVATE_MEMBERS was there; the value is not kept

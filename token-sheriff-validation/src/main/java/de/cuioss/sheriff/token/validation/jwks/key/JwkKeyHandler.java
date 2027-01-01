@@ -22,9 +22,11 @@ import org.jspecify.annotations.Nullable;
 
 import java.math.BigInteger;
 import java.security.AlgorithmParameters;
+import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
+import java.security.Signature;
 import java.security.spec.*;
 import java.util.Map;
 import java.util.Set;
@@ -100,7 +102,8 @@ public final class JwkKeyHandler {
      * @param jwk the JwkKey record containing RSA parameters
      * @return the parsed RSA public key
      * @throws InvalidKeySpecException if the key specification is invalid, the modulus has less than 2048
-     *                                 or more than 8192 bits, or the exponent has more than 32 bits
+     *                                 or more than 8192 bits, the exponent has more than 32 bits, or one
+     *                                 of them is even
      */
     public static PublicKey parseRsaKey(JwkKey jwk) throws InvalidKeySpecException {
         // Use JwkKey's transformation methods with proper validation
@@ -126,6 +129,11 @@ public final class JwkKeyHandler {
             throw new InvalidKeySpecException(
                     "RSA exponent is %d bits; maximum accepted is %d bits".formatted(
                             exponent.bitLength(), MAX_RSA_EXPONENT_BITS));
+        }
+
+        // Both are odd in every RSA key; an even one verifies no signature
+        if (!modulus.testBit(0) || !exponent.testBit(0)) {
+            throw new InvalidKeySpecException("RSA key modulus and exponent must be odd");
         }
 
         // Create RSA public key
@@ -225,8 +233,8 @@ public final class JwkKeyHandler {
      *
      * @param jwk the JwkKey record containing OKP parameters (crv, x)
      * @return the parsed EdDSA public key
-     * @throws InvalidKeySpecException if the key specification is invalid, the curve is unsupported or
-     *                                 {@code x} does not have the length of the curve
+     * @throws InvalidKeySpecException if the key specification is invalid, the curve is unsupported,
+     *                                 {@code x} does not have the length of the curve or is no point of it
      */
     public static PublicKey parseOkpKey(JwkKey jwk) throws InvalidKeySpecException {
         // Validate curve
@@ -258,7 +266,21 @@ public final class JwkKeyHandler {
         BigInteger y = new BigInteger(1, yBytes);
 
         EdECPublicKeySpec keySpec = new EdECPublicKeySpec(new NamedParameterSpec(curve), new EdECPoint(xOdd, y));
-        return generatePublicKey(getKeyFactory(EDDSA_ALGORITHM), keySpec);
+        PublicKey key = generatePublicKey(getKeyFactory(EDDSA_ALGORITHM), keySpec);
+        requireUsableForVerification(key, curve);
+        return key;
+    }
+
+    /**
+     * The key factory takes any {@code x} of the right length. Whether it encodes a point of the curve shows
+     * only when a signature object takes the key.
+     */
+    private static void requireUsableForVerification(PublicKey key, String curve) throws InvalidKeySpecException {
+        try {
+            Signature.getInstance(EDDSA_ALGORITHM).initVerify(key);
+        } catch (InvalidKeyException | NoSuchAlgorithmException e) {
+            throw new InvalidKeySpecException("OKP 'x' is no point of curve " + curve, e);
+        }
     }
 
     /**

@@ -62,10 +62,29 @@ class JsonStructureBoundsTest {
         byte[] json = "{\"a\":\"?\",\"b\":\"[[[[[[\"}".getBytes(StandardCharsets.US_ASCII);
         json[6] = (byte) 0xE2;
 
-        assertEquals(Optional.of("the text is not valid UTF-8"), violationOf(json));
+        assertEquals(Optional.of("malformed: the text is not valid UTF-8"), violationOf(json));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{'a':1','b':[[[[[[", "{'a':1 ','b':[[[[[[", "{'a':1:','b':[[[[", "{'a':1{','b':[[[[",
+            "{'a':1[','b':[[[[", "{'a':tru','b':[[[[", "{'a':'x'','b':[[[[", "{'a':[]','b':[[[[",
+            "{'a'::','b':[[[[", "{'a':1\u00a0','b':[[[["})
+    @DisplayName("Should refuse a quote, a colon or a bracket the parser would read as part of a literal")
+    void shouldRefuseHiddenQuote(String json) {
+        assertEquals(Optional.of("malformed: a quote, a colon or an opening bracket stands where JSON allows none"),
+                violationOf(json.replace('\'', '"').getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    @DisplayName("Should accept white space between the tokens of a text")
+    void shouldAcceptWhitespace() {
+        String json = " {\r\n\t\"a\" : [ 1 , \"b\" , { \"c\" : null } ] , \"d\" : -1.5e3 } ";
+
+        assertEquals(Optional.empty(), violationOf(json.getBytes(StandardCharsets.UTF_8)));
     }
 
     private Optional<String> violationOf(byte[] json) {
-        return JsonStructureBounds.violation(json, config);
+        return JsonStructureBounds.violation(json, config)
+                .map(violation -> (violation.malformed() ? "malformed: " : "") + violation.reason());
     }
 }

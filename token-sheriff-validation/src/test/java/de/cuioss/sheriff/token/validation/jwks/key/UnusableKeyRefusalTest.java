@@ -48,6 +48,7 @@ import java.security.spec.KeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -185,6 +186,10 @@ class UnusableKeyRefusalTest {
                             ecMembers("P-256", lengthened(ec.x(), 1), ec.y()), WARN.EC_KEY_PARSE_FAILED),
                     Arguments.of("EC point off the curve",
                             ecMembers("P-256", ec.y(), ec.x()), WARN.EC_KEY_PARSE_FAILED),
+                    Arguments.of("RSA modulus of 8193 bits",
+                            rsaMembers(RsaKeySize.rsaJwk(8193, 17)), WARN.RSA_KEY_PARSE_FAILED),
+                    Arguments.of("RSA exponent of 33 bits",
+                            rsaMembers(RsaKeySize.rsaJwk(2048, 33)), WARN.RSA_KEY_PARSE_FAILED),
                     Arguments.of("RSA key with an EC algorithm",
                             rsa + ",\"alg\":\"ES256\"", WARN.JWK_INVALID_ALGORITHM),
                     Arguments.of("RSA key with EdDSA",
@@ -199,6 +204,15 @@ class UnusableKeyRefusalTest {
                             ecMembers("P-256", ec.x(), ec.y()) + ",\"alg\":\"RS256\"", WARN.JWK_INVALID_ALGORITHM),
                     Arguments.of("OKP key with an RSA algorithm",
                             okpMembers("Ed25519", 32) + ",\"alg\":\"RS256\"", WARN.JWK_INVALID_ALGORITHM),
+                    Arguments.of("RSA key with an even modulus",
+                            rsaMembers(RsaKeySize.rsaJwk(BigInteger.ONE.shiftLeft(2047), BigInteger.valueOf(65537))),
+                            WARN.RSA_KEY_PARSE_FAILED),
+                    Arguments.of("RSA key with an even exponent",
+                            rsaMembers(RsaKeySize.rsaJwk(BigInteger.ONE.shiftLeft(2047).setBit(0), BigInteger.valueOf(65536))),
+                            WARN.RSA_KEY_PARSE_FAILED),
+                    Arguments.of("Ed25519 x that is no point", okpMembers("Ed25519", 32, 2), WARN.OKP_KEY_PARSE_FAILED),
+                    Arguments.of("Ed25519 x above the field", okpMembers("Ed25519", 32, 0xFF), WARN.OKP_KEY_PARSE_FAILED),
+                    Arguments.of("Ed448 x above the field", okpMembers("Ed448", 57, 0xFF), WARN.OKP_KEY_PARSE_FAILED),
                     Arguments.of("Ed25519 x of 31 octets", okpMembers("Ed25519", 31), WARN.OKP_KEY_PARSE_FAILED),
                     Arguments.of("Ed25519 x of 33 octets", okpMembers("Ed25519", 33), WARN.OKP_KEY_PARSE_FAILED),
                     Arguments.of("Ed448 x of 56 octets", okpMembers("Ed448", 56), WARN.OKP_KEY_PARSE_FAILED),
@@ -274,8 +288,16 @@ class UnusableKeyRefusalTest {
     }
 
     private static String okpMembers(String curve, int length) {
+        return okpMembers(curve, length, 1);
+    }
+
+    /** First octet 1 encodes the point with y = 1, 2 a y without a point, and 0xFF fills x to a y above the field. */
+    private static String okpMembers(String curve, int length, int firstOctet) {
         byte[] x = new byte[length];
-        x[0] = 1;
+        if (firstOctet == 0xFF) {
+            Arrays.fill(x, (byte) 0xFF);
+        }
+        x[0] = (byte) firstOctet;
         return "\"kty\":\"OKP\",\"crv\":\"%s\",\"x\":\"%s\"".formatted(curve, encode(x));
     }
 
@@ -287,6 +309,10 @@ class UnusableKeyRefusalTest {
 
     private static JwkKey ecJwk(String curve, String x, String y) {
         return new JwkKey("EC", KID, null, null, null, curve, x, y);
+    }
+
+    private static String rsaMembers(JwkKey jwk) {
+        return "\"kty\":\"RSA\",\"n\":\"%s\",\"e\":\"%s\"".formatted(jwk.n(), jwk.e());
     }
 
     private static JwkKey validEcJwk(String curve) {
@@ -303,7 +329,7 @@ class UnusableKeyRefusalTest {
     private static String lengthened(String coordinate, int extraOctets) {
         byte[] octets = Base64.getUrlDecoder().decode(coordinate);
         // A coordinate with dropped leading zeros is first filled up to the longest field, P-521 (66 octets)
-        int fieldLength = octets.length <= 32 ? 32 : octets.length <= 48 ? 48 : 66;
+        int fieldLength = IntStream.of(32, 48, 66).filter(length -> length >= octets.length).findFirst().orElseThrow();
         byte[] result = new byte[fieldLength + extraOctets];
         Arrays.fill(result, 0, result.length - octets.length, (byte) 1);
         System.arraycopy(octets, 0, result, result.length - octets.length, octets.length);
@@ -359,7 +385,7 @@ class UnusableKeyRefusalTest {
 
         @ParameterizedTest(name = "modulus {0} bits, exponent {1} bits")
         @CsvSource({"8193, 17, modulus is 8193 bits", "2048, 33, exponent is 33 bits"})
-        @DisplayName("Should refuse a value one bit above the limit, also in a key set")
+        @DisplayName("Should refuse a value one bit above the limit")
         void shouldRefuseOversizedKey(int modulusBits, int exponentBits, String expected) {
             JwkKey jwk = rsaJwk(modulusBits, exponentBits);
 
@@ -381,8 +407,11 @@ class UnusableKeyRefusalTest {
 
         /** Odd numbers of exactly the given lengths; no check asks whether the modulus is a product of primes. */
         private static JwkKey rsaJwk(int modulusBits, int exponentBits) {
-            BigInteger modulus = BigInteger.ONE.shiftLeft(modulusBits - 1).setBit(0);
-            BigInteger exponent = BigInteger.ONE.shiftLeft(exponentBits - 1).setBit(0);
+            return rsaJwk(BigInteger.ONE.shiftLeft(modulusBits - 1).setBit(0),
+                    BigInteger.ONE.shiftLeft(exponentBits - 1).setBit(0));
+        }
+
+        private static JwkKey rsaJwk(BigInteger modulus, BigInteger exponent) {
             return new JwkKey("RSA", KID, "RS256", encode(unsignedOctets(modulus)), encode(unsignedOctets(exponent)),
                     null, null, null);
         }

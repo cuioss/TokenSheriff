@@ -263,8 +263,10 @@ class DpopProofRefusalTest extends DpopProofValidatorSupport {
                 "https://api.example.com/a?code=secret-one#frag-one, https://api.example.com/b?code=secret-two#frag-two",
                 "https://api.example.com/a b?code=secret-one, https://api.example.com/b c?code=secret-two",
                 "/a?code=secret-one#frag-one, /b?code=secret-two#frag-two",
-                "mailto:a?code=secret-one, mailto:b?code=secret-two"})
-        @DisplayName("Should keep query string and fragment out of the log record and the message")
+                "mailto:a?code=secret-one, mailto:b?code=secret-two",
+                "https://user:secret@api.example.com/a@1, https://user:secret@api.example.com/b",
+                "https://user:secret@api.example.com/a b, https://user:secret@api.example.com"})
+        @DisplayName("Should keep user information, query string and fragment out of the log record and the message")
         void shouldNotRepeatTheQueryString(String htu, String requestUri) {
             var refusal = refusalOf(proof(header(""), bodyFor(htu)), requestUri, thumbprint);
 

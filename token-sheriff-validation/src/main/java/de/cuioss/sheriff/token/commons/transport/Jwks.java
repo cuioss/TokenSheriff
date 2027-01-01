@@ -17,6 +17,8 @@ package de.cuioss.sheriff.token.commons.transport;
 
 import com.dslplatform.json.CompiledJson;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -34,7 +36,7 @@ import java.util.Optional;
  * @author Generated
  */
 @CompiledJson
-public record Jwks(List<JwkKey> keys) {
+public record Jwks(@Nullable List<JwkKey> keys) {
 
     /**
      * Gets the keys list as Optional.

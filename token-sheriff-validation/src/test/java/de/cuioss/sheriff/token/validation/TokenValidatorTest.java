@@ -50,6 +50,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.*;
@@ -572,17 +573,21 @@ class TokenValidatorTest {
         @CsvSource({"60, 120, 1, 181", "300, 60, 360, 361", "3600, 300, 360, 3901", "60, 0, 1000, 1000"})
         @DisplayName("Should keep a jti for as long as its proof can be accepted")
         void shouldCoverClockSkewOfIssuer(long proofMaxAge, int clockSkew, long configured, long expected) {
-            DpopConfig dpopConfig = DpopConfig.builder()
-                    .proofMaxAgeSeconds(proofMaxAge).nonceCacheTtlSeconds(configured).build();
-            IssuerConfig issuer = IssuerConfig.builder()
-                    .issuerIdentifier("https://issuer.example.com")
+            IssuerConfig shortest = dpopIssuer("https://shortest.example.com", 0, 1, 1);
+            IssuerConfig issuer = dpopIssuer("https://issuer.example.com", clockSkew, proofMaxAge, configured);
+
+            assertEquals(expected, TokenValidator.replayRetentionSeconds(List.of(shortest, issuer)));
+        }
+
+        private static IssuerConfig dpopIssuer(String identifier, int clockSkew, long proofMaxAge, long configured) {
+            return IssuerConfig.builder()
+                    .issuerIdentifier(identifier)
                     .clockSkewSeconds(clockSkew)
-                    .dpopConfig(dpopConfig)
+                    .dpopConfig(DpopConfig.builder()
+                            .proofMaxAgeSeconds(proofMaxAge).nonceCacheTtlSeconds(configured).build())
                     .jwksContent(InMemoryKeyMaterialHandler.createDefaultJwks())
                     .audienceValidationDisabled(true)
                     .build();
-
-            assertEquals(expected, TokenValidator.replayRetentionSeconds(issuer, dpopConfig));
         }
 
         @Test

@@ -647,9 +647,14 @@ public class NonValidatingJwtParser {
             // Enforce structural bounds (nesting depth / array size) before handing the bytes to
             // DSL-JSON, so a deeply-nested or oversized-array payload fails closed with a typed
             // exception rather than risking a StackOverflowError during recursive parsing.
-            Optional<String> violation = JsonStructureBounds.violation(decodedBytes, config);
+            Optional<JsonStructureBounds.Violation> violation = JsonStructureBounds.violation(decodedBytes, config);
             if (violation.isPresent()) {
-                throw rejectStructuralBounds(violation.get(), logWarnings, trackSecurityEvents);
+                String reason = violation.get().reason();
+                if (violation.get().malformed()) {
+                    throw rejectUndecodablePart("Failed to decode token part: " + reason, null,
+                            logWarnings, trackSecurityEvents);
+                }
+                throw rejectStructuralBounds(reason, logWarnings, trackSecurityEvents);
             }
 
             return decodedBytes;

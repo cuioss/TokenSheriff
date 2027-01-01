@@ -359,16 +359,18 @@ public class DpopProofValidator {
     }
 
     /**
-     * Refuses a decoded part of a proof whose JSON exceeds the configured nesting depth or array size.
+     * Refuses a decoded part of a proof whose JSON exceeds the configured nesting depth or array size, or is
+     * malformed in a way that could hide such an excess.
      *
      * @param json the decoded part
-     * @throws TokenValidationException if a limit is exceeded
+     * @throws TokenValidationException if a limit is exceeded or the text is malformed
      */
     private void requireStructuralBounds(byte[] json) {
-        Optional<String> violation = JsonStructureBounds.violation(json, parserConfig);
+        Optional<JsonStructureBounds.Violation> violation = JsonStructureBounds.violation(json, parserConfig);
         if (violation.isPresent()) {
             rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
-                    "DPoP proof JSON structure bounds exceeded: " + violation.get());
+                    (violation.get().malformed() ? "DPoP proof is no valid JSON: " : "DPoP proof JSON structure bounds exceeded: ")
+                            + violation.get().reason());
         }
     }
 
@@ -547,8 +549,8 @@ public class DpopProofValidator {
         String normalizedHtu = stripQueryAndFragment(htu.get());
         String normalizedRequestUri = stripQueryAndFragment(request.requestUri());
         if (!normalizedHtu.equals(normalizedRequestUri)) {
-            String sanitizedHtu = ErrorTextSanitizer.sanitize(normalizedHtu);
-            String sanitizedUri = ErrorTextSanitizer.sanitize(normalizedRequestUri);
+            String sanitizedHtu = ErrorTextSanitizer.sanitize(withoutUserInfo(normalizedHtu));
+            String sanitizedUri = ErrorTextSanitizer.sanitize(withoutUserInfo(normalizedRequestUri));
             LOGGER.warn(JWTValidationLogMessages.WARN.DPOP_HTU_MISMATCH, sanitizedHtu, sanitizedUri);
             securityEventCounter.increment(EventType.DPOP_HTU_MISMATCH);
             throw new TokenValidationException(EventType.DPOP_HTU_MISMATCH,
@@ -563,7 +565,7 @@ public class DpopProofValidator {
      * Beyond stripping the query string and fragment, this lower-cases the scheme and host
      * (case-insensitive per RFC 3986 §6.2.2.1), strips the default port for {@code http} (80)
      * and {@code https} (443) (§6.2.3), and resolves dot-segments in the path via
-     * {@link URI#normalize()} (§6.2.2.3), so that syntactically different but semantically
+     * {@link URI#normalize()} (§6.2.2.3), which also drops empty path segments, so that syntactically different but semantically
      * equivalent URIs compare equal and cannot be used to bypass the {@code htu} check. An empty path
      * counts as {@code /} (§6.2.3). The result never holds a query string or fragment, also when the text
      * is no URI that can be normalised.
@@ -588,7 +590,7 @@ public class DpopProofValidator {
             if (("http".equals(scheme) && port == 80) || ("https".equals(scheme) && port == 443)) {
                 port = -1;
             }
-            // The path is compared as it was written, not decoded: "/a%2Fb" and "/a/b" name two
+            // The path is compared without decoding it: "/a%2Fb" and "/a/b" name two
             // resources, and a proof for one must not pass for the other
             String userInfo = parsed.getRawUserInfo();
             return scheme + "://" + (userInfo == null ? "" : userInfo + "@") + host.toLowerCase(Locale.ROOT)
@@ -597,6 +599,18 @@ public class DpopProofValidator {
             // A malformed URI is compared as it was written
             return uri;
         }
+    }
+
+    /** The URI for a message: user information can hold a password. */
+    private static String withoutUserInfo(String uri) {
+        int slashes = uri.indexOf("//");
+        if (slashes < 0) {
+            return uri;
+        }
+        int authority = slashes + 2;
+        int path = uri.indexOf('/', authority);
+        int at = uri.lastIndexOf('@', path < 0 ? uri.length() : path);
+        return at < authority ? uri : uri.substring(0, authority) + uri.substring(at + 1);
     }
 
     /** The index of the first {@code ?} or {@code #}, or the length of the text. */

@@ -567,15 +567,16 @@ class NonValidatingJwtParserTest {
     class BoundsRejectionAccounting {
 
         private static final ParserConfig SMALL_BOUNDS = ParserConfig.builder()
-                .maxPayloadSize(1024)
+                .maxPayloadSize(5000)
                 .maxTokenSize(100000)
                 .maxNestingDepth(5)
                 .maxArraySize(10)
                 .build();
 
         static Stream<Arguments> boundsRejections() {
-            String oversizedHeader = "{\"alg\":\"RS256\",\"data\":\"" + "a".repeat(2000) + "\"}";
+            String oversizedHeader = "{\"alg\":\"RS256\",\"data\":\"" + "a".repeat(6000) + "\"}";
             String deepHeader = "{\"alg\":\"RS256\",\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{}}}}}}";
+            String hidden = "{\"alg\":\"RS256\",\"zz\":1\",\"epk\":{\"kty\":\"EC\",\"%s\":%s";
             StringBuilder arrayHeader = new StringBuilder("{\"alg\":\"RS256\",\"a\":[0");
             for (int i = 1; i < 20; i++) {
                 arrayHeader.append(',').append(i);
@@ -588,6 +589,13 @@ class NonValidatingJwtParserTest {
                     Arguments.of("nesting depth exceeded", jws(deepHeader),
                             EventType.JSON_STRUCTURE_BOUNDS_EXCEEDED,
                             JWTValidationLogMessages.WARN.JSON_STRUCTURE_BOUNDS_EXCEEDED),
+                    Arguments.of("nesting hidden behind a stray quote", jws(hidden.formatted("d", "[".repeat(4000))),
+                            EventType.FAILED_TO_DECODE_JWT,
+                            JWTValidationLogMessages.WARN.FAILED_TO_DECODE_JWT),
+                    Arguments.of("nesting of an unknown member hidden behind a stray quote",
+                            jws(hidden.formatted("zz", "[".repeat(4000))),
+                            EventType.FAILED_TO_DECODE_JWT,
+                            JWTValidationLogMessages.WARN.FAILED_TO_DECODE_JWT),
                     Arguments.of("array size exceeded", jws(arrayHeader.toString()),
                             EventType.JSON_STRUCTURE_BOUNDS_EXCEEDED,
                             JWTValidationLogMessages.WARN.JSON_STRUCTURE_BOUNDS_EXCEEDED));

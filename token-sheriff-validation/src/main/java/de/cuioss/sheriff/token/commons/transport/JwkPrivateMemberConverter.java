@@ -17,7 +17,6 @@ package de.cuioss.sheriff.token.commons.transport;
 
 import com.dslplatform.json.JsonReader;
 import com.dslplatform.json.JsonWriter;
-import com.dslplatform.json.ObjectConverter;
 
 /**
  * DSL-JSON field converter that notices a private member of a JWK and forgets its value.
@@ -30,12 +29,12 @@ import com.dslplatform.json.ObjectConverter;
 public final class JwkPrivateMemberConverter {
 
     /**
-     * Reads over the value and answers {@code true}. {@code JsonReader.skip()} does not serve here: it also
-     * consumes the token behind the value, which the generated reader of the record expects to find.
+     * Reads over the value and answers {@code true}, whatever its type, length and depth: what stands in a
+     * member this library does not use must not cost the other keys of the set.
      */
     @SuppressWarnings("java:S2386") // DSL-JSON resolves converters through these public static fields
     public static final JsonReader.ReadObject<Boolean> JSON_READER = reader -> {
-        ObjectConverter.deserializeObject(reader);
+        JsonValueReader.readOver(reader);
         return Boolean.TRUE;
     };
 

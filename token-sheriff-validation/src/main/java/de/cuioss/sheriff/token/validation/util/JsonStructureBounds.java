@@ -32,9 +32,12 @@ import java.util.Optional;
  * (CVE-2025-53864).
  * <p>
  * The scan is a single linear pass without recursion. It tracks strings, so a bracket inside a string is
- * not counted, and for each open object or array its depth and, for an array, its element count. A text that
- * is not valid UTF-8 is refused as well: the parser takes the byte after an incomplete sequence for a part
+ * not counted, and for each open object or array its depth and, for an array, its element count. A text
+ * with a string that is not valid UTF-8 is refused as well: the parser takes the byte after an incomplete sequence for a part
  * of the character, a quote included, and would then see strings end elsewhere than this scan does.
+ * <p>
+ * For the same reason a text is refused that has a quote, a colon or an opening bracket where JSON allows
+ * none: the parser would read it as part of the literal before it.
  * <p>
  * This class is stateless and thread-safe.
  *
@@ -43,46 +46,118 @@ import java.util.Optional;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JsonStructureBounds {
 
+    private static final Violation MISPLACED =
+            new Violation("a quote, a colon or an opening bracket stands where JSON allows none", true);
+    private static final Violation NOT_UTF_8 = new Violation("the text is not valid UTF-8", true);
+
     /**
-     * Names the limit a JSON text exceeds.
+     * What is wrong with a text.
+     *
+     * @param reason    the reason, free of any text of the input
+     * @param malformed {@code true} when the text is no JSON at all, {@code false} when it exceeds a limit
+     * @since 1.0
+     */
+    public record Violation(String reason, boolean malformed) {
+    }
+
+    /**
+     * Names the limit a JSON text exceeds, or why this scan and the parser could read it differently.
      *
      * @param json   the text as UTF-8 bytes
      * @param config the limits, {@link ParserConfig#getMaxNestingDepth()} and
      *               {@link ParserConfig#getMaxArraySize()}
-     * @return what is wrong with the text, free of any text of the input, or empty when it is within the limits
+     * @return what is wrong with the text, or empty when it is within the limits
      */
-    public static Optional<String> violation(byte[] json, ParserConfig config) {
-        int maxDepth = config.getMaxNestingDepth();
-        int maxArraySize = config.getMaxArraySize();
-        boolean[] arrayAt = new boolean[maxDepth + 1];
-        int[] separatorsAt = new int[maxDepth + 1];
-        int depth = 0;
+    public static Optional<Violation> violation(byte[] json, ParserConfig config) {
+        var levels = new OpenLevels(config.getMaxNestingDepth(), config.getMaxArraySize());
         boolean ascii = true;
         int index = 0;
         while (index < json.length) {
-            byte current = json[index];
-            if (current == '"') {
+            Optional<Violation> violation = levels.accept(json[index]);
+            if (violation.isPresent()) {
+                return violation;
+            }
+            if (json[index] == '"') {
                 int end = endOfString(json, index);
                 ascii = ascii && isAscii(json, index, end);
                 index = end;
-            } else if (current == '{' || current == '[') {
-                depth++;
-                if (depth > maxDepth) {
-                    return Optional.of("nesting depth exceeds the configured maximum of " + maxDepth);
-                }
-                arrayAt[depth] = current == '[';
-                separatorsAt[depth] = 0;
-            } else if (current == '}' || current == ']') {
-                depth = Math.max(0, depth - 1);
-            } else if (current == ',' && arrayAt[depth]) {
-                separatorsAt[depth]++;
-                if (separatorsAt[depth] >= maxArraySize) {
-                    return Optional.of("array size exceeds the configured maximum of " + maxArraySize);
-                }
             }
             index++;
         }
-        return ascii || isUtf8(json) ? Optional.empty() : Optional.of("the text is not valid UTF-8");
+        return ascii || isUtf8(json) ? Optional.empty() : Optional.of(NOT_UTF_8);
+    }
+
+    /** The objects and arrays that are open at one place of the text. */
+    private static final class OpenLevels {
+
+        private final int maxDepth;
+        private final int maxArraySize;
+        private final boolean[] arrayAt;
+        private final int[] separatorsAt;
+        private int depth;
+        /** The last character outside a string that is no white space; the start counts as a separator. */
+        private byte previous = ',';
+
+        private OpenLevels(int maxDepth, int maxArraySize) {
+            this.maxDepth = maxDepth;
+            this.maxArraySize = maxArraySize;
+            this.arrayAt = new boolean[maxDepth + 1];
+            this.separatorsAt = new int[maxDepth + 1];
+        }
+
+        private Optional<Violation> accept(byte current) {
+            if (current == ' ' || current == '\t' || current == '\n' || current == '\r') {
+                return Optional.empty();
+            }
+            boolean misplaced = isMisplaced(current);
+            previous = current;
+            if (misplaced) {
+                return Optional.of(MISPLACED);
+            }
+            return switch (current) {
+                case '{', '[' -> open(current == '[');
+                case '}', ']' -> {
+                    depth = Math.max(0, depth - 1);
+                    yield Optional.empty();
+                }
+                case ',' -> separate();
+                default -> Optional.empty();
+            };
+        }
+
+        /**
+         * The parser reads a literal or a number it has no use for up to the next {@code ,}, {@code }} or
+         * {@code ]}, whatever stands between. A quote in there would open a string for this scan and not for
+         * the parser, and every bracket behind it would be hidden. In JSON no string, object, array or colon
+         * follows such a value, so a text that has one there is refused.
+         */
+        private boolean isMisplaced(byte current) {
+            return switch (current) {
+                case '"', '{', '[' -> previous != ',' && previous != ':' && previous != '{' && previous != '[';
+                case ':' -> previous != '"';
+                default -> false;
+            };
+        }
+
+        private Optional<Violation> open(boolean array) {
+            depth++;
+            if (depth > maxDepth) {
+                return Optional.of(new Violation("nesting depth exceeds the configured maximum of " + maxDepth, false));
+            }
+            arrayAt[depth] = array;
+            separatorsAt[depth] = 0;
+            return Optional.empty();
+        }
+
+        private Optional<Violation> separate() {
+            if (arrayAt[depth]) {
+                separatorsAt[depth]++;
+                if (separatorsAt[depth] >= maxArraySize) {
+                    return Optional.of(new Violation("array size exceeds the configured maximum of " + maxArraySize, false));
+                }
+            }
+            return Optional.empty();
+        }
     }
 
     /**

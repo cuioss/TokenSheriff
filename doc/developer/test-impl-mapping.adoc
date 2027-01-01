@@ -116,7 +116,8 @@ empty list), `IdTokenContentTest` (including the ID-token
 `MinimalTokenContentTest`, `RawClaimsTest`, `TokenContentTest`, `UnvalidatedRefreshTokenTest`
 
 |`validation.dpop`
-|`DpopConfigTest`, `DpopPipelineIntegrationTest`, `DpopProofValidatorAlgorithmAndClaimTest`,
+|`DpopConfigTest`, `DpopConfirmationClaimTest`, `DpopPipelineIntegrationTest`, `DpopProofRefusalTest`,
+`DpopProofTimeWindowTest`, `DpopProofValidatorAlgorithmAndClaimTest`,
 `DpopProofValidatorLogSanitizationTest`, `DpopProofValidatorTest`, `DpopReplayProtectionTest`,
 `DpopSchemePipelineTest` (the authorization scheme of a bound token, `VALIDATION-8.7`)
 
@@ -128,14 +129,15 @@ empty list), `IdTokenContentTest` (including the ID-token
 
 |`validation.jwe`
 |`ConcatKdfTest`, `JweAlgorithmPreferencesTest`, `JweDecryptionConfigTest`,
-`JweDecryptorEcdhEsAndCompressionTest`, `JweDecryptorTest`
+`JweDecryptorEcdhEsAndCompressionTest`, `JweDecryptorRefusalTest`, `JweDecryptorTest`
 
 |`validation.jwks`
 |`FileJwksLoaderTest`, `InMemoryJwksLoaderTest`, `JwksLoaderFactoryTest`,
 `JwksLoaderKeyIdsContractTest`, `LoaderStatusTest`
 
 |`validation.jwks.http`
-|`HttpJwksLoaderAsyncInitializationTest`, `HttpJwksLoaderComparisonBasisTest`, `HttpJwksLoaderContractTest`,
+|`CachedTokenSigningKeyTest`, `HttpJwksLoaderAsyncInitializationTest`, `HttpJwksLoaderComparisonBasisTest`,
+`HttpJwksLoaderContractTest`,
 `HttpJwksLoaderDefaultBehaviourTest`,
 `HttpJwksLoaderEgressRefreshTest`, `HttpJwksLoaderExchangeDeadlineTest`, `HttpJwksLoaderExecutorHandOffTest`,
 `HttpJwksLoaderFailureAdvertisedJwksUriTest`, `HttpJwksLoaderFailureTest`,
@@ -150,7 +152,8 @@ empty list), `IdTokenContentTest` (including the ID-token
 `SimpleHttpJwksLoaderTest`
 
 |`validation.jwks.key`
-|`JWKSKeyLoaderExtendedTest`, `JWKSKeyLoaderTest`, `JwkKeyHandlerTest`, `KeyInfoTest`
+|`JWKSKeyLoaderExtendedTest`, `JWKSKeyLoaderTest`, `JwkKeyHandlerTest`, `KeyInfoTest`, `KeyUseTest`,
+`UnusableKeyRefusalTest`
 
 |`validation.jwks.parser`
 |`JwksParserLargeArrayTest`, `JwksParserTest`, `KeyProcessorRsaDefaultAlgorithmTest`,
@@ -172,7 +175,7 @@ empty list), `IdTokenContentTest` (including the ID-token
 `NonValidatingJwtParserJweTest`, `NonValidatingJwtParserTest`,
 `RefreshTokenValidationPipelineTest`, `SignatureTemplateManagerTest`,
 `SignatureVerificationUtilTest`, `SubjectClaimTypeRejectionTest`,
-`TokenBuilderExplicitNullTest`, `TokenBuilderTest`
+`TokenBuilderExplicitNullTest`, `TokenBuilderTest`, `TokenSpellingTest`
 
 |`validation.pipeline.validator`
 |`AccessTokenRequiredClaimsValidatorTest` (`VALIDATION-8.9`), `AudienceValidatorTest`,
@@ -190,7 +193,7 @@ the attack tests `CrossIssuerKeyIsolationTest`, `EmbeddedJwkAttackTest`, `JkuX5u
 
 |`validation.util`
 |`EcdsaSignatureFormatConverterTest`, `JsonStringEscaperTest` (also carries the cases of the former
-client `JsonEscaperTest`), `JwkThumbprintUtilTest`, `Sha256UtilTest`
+client `JsonEscaperTest`), `JsonStructureBoundsTest`, `JwkThumbprintUtilTest`, `Sha256UtilTest`
 |===
 
 === Test infrastructure

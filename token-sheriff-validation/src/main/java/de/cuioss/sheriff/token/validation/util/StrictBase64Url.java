@@ -28,7 +28,7 @@ import java.util.Base64;
  * texts could be passed by with an appended {@code =}.
  * <p>
  * <strong>Known limit:</strong> bits of the last character that belong to no octet are ignored, as the JDK
- * decoder does, so up to three further spellings of the last character of a part decode to the same octets.
+ * decoder does, so up to 15 further spellings of the last character of a part decode to the same octets.
  * They do not change what a signature or an authentication tag covers, because both cover the encoded text
  * of the header and the payload; only the signature, tag or key part itself keeps them.
  * <p>

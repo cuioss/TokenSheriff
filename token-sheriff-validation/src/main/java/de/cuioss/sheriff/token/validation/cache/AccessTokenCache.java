@@ -62,11 +62,10 @@ import java.util.function.Predicate;
  * Each entry carries the time policy of the issuer that validated it — that issuer's own
  * clock skew tolerance and maximum token age, taken from the per-issuer
  * {@link ValidationContext} passed to {@link #put}. Every cache hit re-applies that issuer's
- * expiry and maximum token age, and the validation pipeline re-checks the status of the
- * issuer's JWKS loader and then runs the DPoP proof and custom validation rules. A hit does not
- * verify the signature again, however: a token whose signing key has left the loader's key sets
- * can stay accepted from the cache, while an uncached validation of the same token rejects it,
- * for as long as those other checks pass. The hit ends when the token expires, when it reaches
+ * expiry and maximum token age. A hit does not verify the signature again. Instead the validation
+ * pipeline checks that the issuer is served and that the key which signed the token is still
+ * active or within its grace period; an entry that fails this check is removed. Then it runs the
+ * DPoP proof and the custom validation rules. The hit ends when the token expires, when it reaches
  * its issuer's maximum token age (the entry is then removed and the hit is rejected), or when it
  * is evicted. A DPoP proof or custom validation rule that rejects a hit refuses only that request
  * and leaves the entry cached.

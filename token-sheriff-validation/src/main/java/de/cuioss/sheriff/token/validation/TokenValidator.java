@@ -414,37 +414,41 @@ public class TokenValidator implements Closeable {
 
     /**
      * Creates the DPoP replay protection shared by all DPoP-enabled issuers. It is sized with the
-     * longest retention ({@link #replayRetentionSeconds(IssuerConfig, DpopConfig)}) and the maximum
+     * longest retention ({@link #replayRetentionSeconds(List)}) and the maximum
      * nonce-cache size across those issuers, for consistent behavior.
      *
      * @param enabledIssuerConfigs the enabled issuer configurations
      * @return the shared replay protection, or {@code null} if no issuer has DPoP enabled
      */
     private static @Nullable DpopReplayProtection createDpopReplayProtection(List<IssuerConfig> enabledIssuerConfigs) {
-        long maxRetention = 0;
         int maxNonceCacheSize = 0;
         for (IssuerConfig issuerConfig : enabledIssuerConfigs) {
             DpopConfig dpopConfig = issuerConfig.getDpopConfig();
             if (dpopConfig != null) {
-                maxRetention = Math.max(maxRetention, replayRetentionSeconds(issuerConfig, dpopConfig));
                 maxNonceCacheSize = Math.max(maxNonceCacheSize, dpopConfig.getNonceCacheSize());
             }
         }
         return maxNonceCacheSize > 0
-                ? new DpopReplayProtection(maxRetention, maxNonceCacheSize)
+                ? new DpopReplayProtection(replayRetentionSeconds(enabledIssuerConfigs), maxNonceCacheSize)
                 : null;
     }
 
     /**
-     * The time a {@code jti} is kept for an issuer: the configured time, and never less than its proof can be
-     * accepted. A proof is accepted while its age lies between minus the clock skew and the maximum age; the
+     * The time a {@code jti} is kept, the longest any issuer needs: its configured time, and never less than a
+     * proof can be accepted. A proof is accepted while its age lies between minus the clock skew and the maximum age; the
      * further second covers that an age counts whole seconds.
      *
-     * @param issuerConfig the issuer, for its clock skew
-     * @param dpopConfig   the DPoP configuration of that issuer
-     * @return the retention in seconds
+     * @param enabledIssuerConfigs the enabled issuer configurations
+     * @return the retention in seconds, {@code 0} when no issuer has DPoP enabled
      */
-    static long replayRetentionSeconds(IssuerConfig issuerConfig, DpopConfig dpopConfig) {
+    static long replayRetentionSeconds(List<IssuerConfig> enabledIssuerConfigs) {
+        return enabledIssuerConfigs.stream()
+                .filter(issuerConfig -> issuerConfig.getDpopConfig() != null)
+                .mapToLong(issuerConfig -> replayRetentionSeconds(issuerConfig, issuerConfig.getDpopConfig()))
+                .max().orElse(0);
+    }
+
+    private static long replayRetentionSeconds(IssuerConfig issuerConfig, DpopConfig dpopConfig) {
         return Math.max(dpopConfig.getNonceCacheTtlSeconds(),
                 dpopConfig.getProofMaxAgeSeconds() + issuerConfig.getClockSkewSeconds() + 1);
     }

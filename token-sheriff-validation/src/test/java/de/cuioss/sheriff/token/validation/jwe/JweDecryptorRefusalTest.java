@@ -122,11 +122,11 @@ class JweDecryptorRefusalTest {
 
         /** A token whose given part has a length that Base64 would pad. */
         private String[] jweWithPaddablePart(String enc, int part) {
-            String content = "token content";
-            String[] parts = jwe(content, enc);
+            StringBuilder content = new StringBuilder("token content");
+            String[] parts = jwe(content.toString(), enc);
             while (parts[part].length() % 4 == 0) {
-                content += "x";
-                parts = jwe(content, enc);
+                content.append('x');
+                parts = jwe(content.toString(), enc);
             }
             return parts;
         }
