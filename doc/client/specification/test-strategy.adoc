@@ -28,8 +28,8 @@ The strategy has *two layers that are never conflated*:
   bodies. The engine is pure Java (xref:../requirements.adoc#CLIENT-28[CLIENT-28]), so it is
   unit-tested with no CDI / Quarkus in the loop.
 * *Integration layer* — Failsafe `*IT` tests running the *Quarkus-packaged* engine against
-  *real* OpenID Providers (Keycloak always-on; Dex and Zitadel profile-gated), reusing the
-  existing in-repo Docker-Compose harness. This
+  a *real* OpenID Provider, Keycloak, reusing the existing in-repo Docker-Compose harness. Its Dex and
+  Zitadel containers serve the validation tests only. This
   proves each protocol *actually interoperates* with a real OP, across *happy*,
   *corner / edge* and *attack* case classes.
 
@@ -42,7 +42,7 @@ required for every protocol increment — neither substitutes for the other.
 
 == The two test layers
 
-image::../../resources/diagrams/client-test-layers.svg["Client engine two-layer test strategy — the pure-Java token-sheriff-client engine is driven from the left by a CUI MockWebServer unit layer (adversarial dispatchers, attack databases, request verification) against a mock OP, and from the right by a Quarkus-packaged integration layer of Failsafe IT tests against real OPs (Keycloak, Dex, Zitadel) split into happy, corner/edge and attack case classes", align=center]
+image::../../resources/diagrams/client-test-layers.svg["Client engine two-layer test strategy — the pure-Java token-sheriff-client engine is driven from the left by a CUI MockWebServer unit layer (adversarial dispatchers, attack databases, request verification) against a mock OP, and from the right by a Quarkus-packaged integration layer of Failsafe IT tests against Keycloak split into happy, corner/edge and attack case classes", align=center]
 
 The layers are complementary, not redundant:
 
@@ -66,7 +66,7 @@ The layers are complementary, not redundant:
 
 | Provider-quirk / real-world edge behaviour?
 | No.
-| *Primary home* — parameterized across Keycloak / Dex / Zitadel.
+| *Primary home* — against Keycloak. No client test runs against Dex or Zitadel.
 |===
 
 == [[_wired_flow_tier]] Mandatory wired-flow / negative-path tier
@@ -121,25 +121,28 @@ the requirement is met.
 
 The engine's unit tests live in `token-sheriff-client/src/test/java`, organized *by aspect /
 protocol* (mirroring the production packages) with the CUI `*Test` naming convention and AAA
-structure — the same layout as `token-sheriff-validation` (`@DisplayName`, `@Nested`,
-`ShouldHandleObjectContracts` value-object contracts for client config / response records).
+structure — the same layout as `token-sheriff-validation` (`@DisplayName`, `@Nested`).
 
-The OP simulators are *not re-authored*: `token-sheriff-validation` already publishes its test
+The OP simulators are *reused where one fits*: `token-sheriff-validation` already publishes its test
 utilities as a *test-jar with classifier `generators`* (its `maven-jar-plugin` `test-jar`
 goal). The `token-sheriff-client` pom
 declares that test-jar dependency (`classifier` `generators`, `scope` `test`) and reuses:
 
-* the OP-endpoint dispatchers the engine actually calls — `TokenDispatcher`,
+* the dispatchers for the endpoints the engine calls — `WellKnownDispatcher`, `TokenDispatcher`,
   `UserInfoDispatcher` and `ParDispatcher`
   (xref:../../commons/specification/transport.adoc#adversarial_dispatchers[commons transport
   spec], `COMMONS-8`). The artifact's `RevocationDispatcher`, `IntrospectionDispatcher` and
   `EndSessionDispatcher` are not used by the client tests: the revocation tests declare a
   dispatcher of their own, the engine implements no introspection flow, and it builds the
   end-session redirect without making an HTTP call;
-* the shared adversarial payloads (`AdversarialResponses`, e.g. oversized-body DoS payloads)
-  and the token-tampering utility (`JwtTokenTamperingUtil`);
-* the key material / token helpers (`InMemoryKeyMaterialHandler`, `TestTokenHolder`) and the
-  generator bridge (`@EnableGeneratorController` + `@TestTokenSource`).
+* the token-tampering utility (`JwtTokenTamperingUtil`), used by `IdTokenValidationBridgeTest` and
+  `RefreshResultVerifierAdversarialTest`;
+* the key material / token helpers (`InMemoryKeyMaterialHandler`, `TestTokenHolder`).
+
+These dispatchers answer what the test scripted and never read the request: none of them compares a
+`code_verifier`, a client authentication or a `redirect_uri`. A test that claims something about the request
+therefore reads the recorded request itself. Where a test needs an answer that depends on the request or on
+the number of calls, its class or its support class declares a dispatcher of its own.
 
 === Framework and conventions
 
@@ -147,10 +150,12 @@ Follow the CUI xref:../references.adoc#_supporting_sources_informative[cui-http-
 standards (`cui-test-mockwebserver-junit5`):
 
 * `@EnableMockWebServer` on the test class; wire a dispatcher via the conventional
-  `moduleDispatcher` field (Lombok `@Getter`) or a raw `MockWebServer` + `CombinedDispatcher`
-  aggregating several endpoint dispatchers for a multi-endpoint flow.
-* `@EnableMockWebServer(useHttps = true)` and injected `SSLContext` — the engine's outbound
-  HTTP is TLS-only (`COMMONS-2`), so mock endpoints are HTTPS.
+  `moduleDispatcher` field (Lombok `@Getter`).
+* `@EnableMockWebServer` serves cleartext HTTP, and most tests reach it with a configuration that sets
+  `allowInsecureHttp(true)`: what they check does not depend on TLS. The engine's outbound HTTP is TLS-only
+  by default (`COMMONS-2`). The tests of TLS itself use `useHttps = true`: `WiredFlowHttpsTest` and
+  `BackChannelHostnameVerificationTest` for the handshake, `DiscoveryAdversarialTest` and
+  `CachingDiscoveryResolverAdversarialTest` for an `https` issuer.
 * Inject `URIBuilder` to construct endpoint URIs — never hard-code ports.
 * Drive dispatcher behaviour with the fluent `returnDefault()` / `returnError()` /
   `returnMalformedBody()` / `returnOversizedBody()` mutators and verify with
@@ -197,36 +202,44 @@ standards (`cui-test-mockwebserver-junit5`):
 
 Two adversarial mechanisms, applied where each fits:
 
-*Dispatcher adversarial modes* — for malicious *OP responses* (the bulk of the flow / token
-threats). Each dispatcher emits the response only a hostile or misconfigured OP would, and the
-test asserts rejection:
+*Scripted answers* — for malicious *OP responses* (the bulk of the flow / token
+threats). The test scripts the response only a hostile or misconfigured OP would send, or hands the
+component the hostile input directly, and asserts rejection:
 
 [cols="1,3", options="header"]
 |===
-| Threat | Adversarial unit test (dispatcher mode)
+| Threat | Adversarial unit test
 
 | xref:../threat-model.adoc#T-PKCE-DOWNGRADE[T-PKCE-DOWNGRADE]
-| `WellKnownDispatcher` omits `S256` from `code_challenge_methods_supported` → the request is
-  refused, never downgraded to `plain` / no-PKCE.
+| `PkceDowngradeTest` hands the request builder provider metadata without PKCE methods, with an empty list
+  and with `plain` only (`shouldRefuseWhenNoMethodsAdvertised`, `shouldRefuseWhenEmptyMethodList`,
+  `shouldRefuseWhenOnlyPlainAdvertised`) → the request is refused, never downgraded to `plain` / no-PKCE.
+  Discovery itself only warns: `DiscoveryResolverTest.shouldWarnWhenS256NotAdvertised` reads the record for a
+  document without `S256`.
 
 | xref:../threat-model.adoc#T-CODE-INJECTION[T-CODE-INJECTION]
-| `TokenDispatcher` rejects a code presented without the matching `code_verifier`; an ID token
-  with a mismatched `nonce` is rejected.
+| `ResourceIndicatorWireFormatTest.codeExchangeNoneConfigured` compares the whole token request of a code
+  exchange, the `code_verifier` of the flow's own context included. `CodeInjectionTest`: a code under
+  the `state` of another flow is refused, and no two flows share `state`, `nonce` or verifier.
+  `AuthorizationCodeFlowTest.shouldRejectNonceMismatch`: an ID token with another `nonce` is rejected. That
+  a wrong verifier is refused is the server's decision, which no mock can prove:
+  `AuthCodePkceSpecIT.shouldRejectMismatchedVerifier` and `shouldRejectVerifierFromAnotherFlow` see it at Keycloak.
 
 | xref:../threat-model.adoc#T-CSRF[T-CSRF] / xref:../threat-model.adoc#T-REDIRECT[T-REDIRECT]
 | Callback handling rejects a missing / mismatched `state`; only an exact `redirect_uri` is
   accepted.
 
 | xref:../threat-model.adoc#T-MIXUP[T-MIXUP]
-| `WellKnownDispatcher` advertises a mismatched `issuer` / the `iss` response parameter differs
-  from the initiating issuer → rejected *before* the code is exchanged.
+| `DiscoveryAdversarialTest.shouldRejectIssuerMismatch`: a discovery document that names another `issuer` is
+  refused. `WiredFlowNegativePathIT.shouldRefuseIssMismatchBeforeTokenCall`: an `iss` response parameter that
+  differs from the initiating issuer is rejected *before* the code is exchanged.
 
 | xref:../threat-model.adoc#T-PARAM-INTEGRITY[T-PARAM-INTEGRITY]
-| `ParDispatcher` accepts the parameters `ParClient` pushes on the back channel and returns a
-  `request_uri`; the returned `request_uri` is asserted to carry none of the pushed parameters,
-  and an error response is refused. `AuthorizationCodeFlowPushedTest` asserts that the pushed body
-  is exactly the validated parameter set and that the redirect carries only `client_id` and
-  `request_uri`.
+| `ParClientTest.shouldPushParametersOverBackChannel` reads the pushed parameters in the recorded request,
+  and `shouldRejectOAuthError` sees an error response refused. `AuthorizationCodeFlowPushedTest` asserts that
+  the pushed body is exactly the validated parameter set (`shouldPushBuilderParameters`) and that the redirect
+  carries only `client_id` and `request_uri` (`shouldRedirectWithReferenceOnly`); the second is the evidence that
+  no pushed parameter leaks to the front channel.
 
 | xref:../threat-model.adoc#T-URL-LEAK[T-URL-LEAK]
 | `AuthorizationRequestBuilderParametersTest`, `AuthorizationCodeFlowOptionsTest` and
@@ -236,14 +249,19 @@ test asserts rejection:
   asserts that none can add, duplicate or split a request parameter.
 
 | xref:../threat-model.adoc#T-AUD-CONFUSION[T-AUD-CONFUSION] / xref:../threat-model.adoc#T-IDTOKEN-INTEGRITY[T-IDTOKEN-INTEGRITY]
-| `TokenDispatcher` / `UserInfoDispatcher` emit tampered claims (via `JwtTokenTamperingUtil`)
-  and a userinfo `sub` mismatch → the validation pipeline rejects; the `sub` binding is
-  enforced.
+| The tests build the token and script it into the answer; no dispatcher tampers with one.
+  `IdTokenValidationBridgeTest.shouldRejectSignatureTampering` tampers an ID token through
+  `JwtTokenTamperingUtil`, `AuthorizationCodeFlowTest.shouldRejectTamperedAccessToken` sends an access token
+  that names a foreign issuer through the exchange, and `IdTokenValidationBridgeClientBindingTest.shouldRefuseATokenForAnotherClient` a
+  token for another client → the validation pipeline or the bridge rejects. `UserInfoClient` returns a
+  foreign `sub` as it is (`UserInfoClientTest.shouldReturnMismatchedSubForBindingStep`), and
+  `SubBindingValidatorTest.shouldRejectMismatchedSub` shows that the binding step refuses it.
 
 | xref:../threat-model.adoc#T-REFRESH-THEFT[T-REFRESH-THEFT]
-| `TokenDispatcher` refresh mode drives rotation; a reused rotated refresh token is refused as
-  reuse, and the lifecycle manager's own `refresh()` attempts to revoke *the replayed token and the
-  successor* the exchange issued (a reuse detected by `applyRefresh` revokes nothing).
+| `RefreshAdversarialTest.shouldRevokeAndClearOnReuse` and `RefreshRevocationTest` script a rotating answer; a
+  reused rotated refresh token is refused as reuse, and the lifecycle manager's own `refresh()` attempts to
+  revoke *the replayed token and the successor* the exchange issued (a reuse detected by `applyRefresh`
+  revokes nothing).
 
 | xref:../threat-model.adoc#T-LOGOUT[T-LOGOUT]
 | No dispatcher: the engine makes no end-session HTTP call. The tests assert the end-session
@@ -278,9 +296,13 @@ parameters, the RFC 9470 `WWW-Authenticate` challenge, `post_logout_redirect_uri
 comparison). Rather than a handful of hand-picked payloads, drive the curated
 `de.cuioss.http.security.database` corpora (`OWASPTop10AttackDatabase`,
 `ApacheCVEAttackDatabase`, `ModSecurityCRSAttackDatabase`) through
-`@ArgumentsSource(...AttackDatabase.ArgumentsProvider.class)`, asserting the parser rejects
-each encoding-evasion / injection variant. This keeps the adversarial corpus comprehensive and
-maintained upstream.
+`@ArgumentsSource(...AttackDatabase.ArgumentsProvider.class)`. What is asserted depends on the input: the
+egress-path check, the `post_logout_redirect_uri` comparison and the `state` comparison refuse every payload.
+A parser of free text takes a payload as plain data, and rightly so; there the test compares the value it
+stored with the value it sent
+(`CallbackParametersAttackDatabaseTest.treatsAttackPayloadAsInertData`) or asserts that no payload adds a
+parameter (`AuthorizationRequestInjectionAttackDatabaseTest`). This keeps the adversarial corpus comprehensive
+and maintained upstream.
 
 NOTE: The unit layer does *not* re-test what other modules own — signature / algorithm policy
 and claim trust are the xref:../../validation/requirements.adoc[validation] pipeline's
@@ -296,7 +318,7 @@ egress-path validation, plus non-TLS-endpoint refusal per client), not delegated
 === Placement and harness
 
 Integration tests are Failsafe `*IT` classes that exercise the *Quarkus-packaged* engine
-(`token-sheriff-client-quarkus`) against real OPs. They extend the existing in-repo harness in
+(`token-sheriff-client-quarkus`) against real Keycloak. They extend the existing in-repo harness in
 the `token-sheriff-quarkus-integration-tests` module rather than standing up a new one:
 
 * a `docker-compose` topology (not Testcontainers) — *Keycloak always-on*, *Dex* and *Zitadel*
@@ -311,10 +333,9 @@ the `token-sheriff-quarkus-integration-tests` module rather than standing up a n
 
 image::../../resources/diagrams/multi-idp-test-topology.svg["Multi-IdP integration-test container topology — one Docker Compose network hosting the integration-test runner and the Keycloak (always-on) / Dex / Zitadel (profile-gated) providers, with Postgres backing Zitadel", align=center]
 
-Tests are *provider-agnostic* (parameterized over `TestProviders`) where the protocol is
-portable, and *Keycloak-specific* where it is not; provider-specific capabilities (PAR, DPoP)
-are gated via `TestRealm.Capability` so a provider that does not advertise a feature is skipped
-rather than failed.
+The client tests are *Keycloak-specific*. `BearerAuthSpecIT` and `TokenValidationSpecIT`, which test the
+validation extension, are the only ones parameterized over `TestProviders` and so run against Dex and
+Zitadel too; for them `TestRealm.Capability` skips a provider that does not offer a feature.
 
 === The three case classes
 
@@ -327,26 +348,29 @@ this specification mandates):
 
 | *Happy cases*
 | The protocol interoperates with a real OP end-to-end: discovery against `.well-known`; a
-  `client_credentials` token validated by the pipeline; each client-auth method accepted; a
+  `client_credentials` token validated by the pipeline; `client_secret_basic`, `client_secret_post` and
+  `private_key_jwt` accepted; a
   refresh cycle with rotation; a full auth-code + PKCE login and code exchange; PAR (where
   advertised); userinfo fetch and `sub` binding; a DPoP-bound token; RP-initiated logout; and
   the full-flow E2E (login → token → userinfo → refresh → logout).
 
 | *Corner / edge cases*
-| Real-world boundaries a mock glosses over: access-token expiry boundaries and clock skew;
-  concurrent / racing refresh; refresh-rotation continuity; optional / absent claims; provider
-  quirks across Keycloak / Dex / Zitadel; the `max_age` boundary for step-up; and graceful
-  behaviour when an *optional* capability (PAR, DPoP) is *not* advertised.
+| Real-world boundaries a mock glosses over: a refresh after the access token has expired
+  (`RefreshProductionPathSpecIT`); concurrent / racing refresh (`RefreshConcurrentRedemptionSpecIT`,
+  `RefreshSingleFlightSpecIT`); refresh-rotation continuity (`RefreshLifecycleSpecIT`); the quirks of Keycloak,
+  such as its refusal of two `resource` parameters (`ResourceIndicatorSpecIT`); and a step-up with
+  `max_age=0` through the BFF extension (`BffStepUpSpecIT`).
 
 | *Attack / adversarial cases*
-| The threat-model behaviour a *real* OP can exercise: a mismatched `state` / `nonce` rejected;
-  a wrong `iss` (mix-up, using two real providers) rejected before exchange; an injected /
-  replayed code refused; a tampered / expired token rejected by the pipeline; a reused rotated
+| The threat-model behaviour a *real* OP can exercise: a wrong `iss` rejected before the exchange
+  (`MixUpSpecIT`, with two realms of one Keycloak as the two issuers); a code redeemed with a wrong
+  verifier refused (`AuthCodePkceSpecIT`); a tampered / expired token rejected by the pipeline
+  (`RefusedGenuineTokenSpecIT`, `ExpiredTokenSpecIT`); a reused rotated
   refresh token triggering the authorization server's own family-wide revocation (the real
   provider's behaviour, observed by the test; not a revocation the client issues); a logout open-redirect via an unmatched
-  `post_logout_redirect_uri` rejected; a held token confirmed *revoked* after logout; and an
-  `insufficient_user_authentication` response whose re-driven `acr` / `auth_time` does not
-  satisfy the requirement *not* treated as a successful step-up.
+  `post_logout_redirect_uri` rejected (`LogoutSpecIT`); and a held token confirmed *revoked* after logout
+  (`LogoutStepSpecIT`). A mismatched `state` or `nonce`, and a step-up whose `acr` / `auth_time` does not
+  satisfy the challenge, are covered in the unit layer only.
 |===
 
 The division of labour with the unit layer is deliberate: adversarial *responses that only a
@@ -385,51 +409,53 @@ contract and is not committed (xref:#_signal_integrity[]).
 
 == [[_traceability]] Traceability matrix
 
-Each `CLIENT-N` requirement maps to its threat(s), its unit coverage, its integration
-coverage, and the increment that delivers it.
+Each `CLIENT-N` requirement maps to its threat(s), its unit coverage and its integration coverage.
 For a requirement whose defence lives in flow orchestration
 (xref:../requirements.adoc#CLIENT-8[CLIENT-8],
 xref:../requirements.adoc#CLIENT-11[CLIENT-11],
 xref:../requirements.adoc#CLIENT-12[CLIENT-12],
 xref:../requirements.adoc#CLIENT-22[CLIENT-22]), the Unit column names the *wired-flow* negative
 test that drives the real orchestrator — per the binding coverage rule in xref:#_wired_flow_tier[],
-an isolated-component or server-capability test alone does not qualify the row as covered.
+an isolated-component or server-capability test alone does not qualify the row as covered. The row of
+xref:../requirements.adoc#CLIENT-12[CLIENT-12] does not meet that rule yet, and says so.
 
-[cols="1,1,2,2,1", options="header"]
+[cols="1,1,2,2", options="header"]
 |===
-| Req | Threat(s) | Unit (MockWebServer) | Integration (real OP) | Inc.
+| Req | Threat(s) | Unit (MockWebServer) | Integration (real OP)
 
 | xref:../requirements.adoc#CLIENT-1[CLIENT-1] | T-URL-LEAK
 | `form_post` by default on every entry point, `query` only under the explicit opt-in
   (`AuthorizationRequestBuilderParametersTest`, `AuthorizationCodeFlowOptionsTest`,
   `StepUpHandlerOptionsTest`); code exchanged on the back channel; no token in any URL
-| Full KC login + code exchange | 5, 11
+| Full KC login + code exchange
 
 | xref:../requirements.adoc#CLIENT-2[CLIENT-2] | T-CODE-INJECTION, T-PKCE-DOWNGRADE
-| `S256` asserted on the request; no-`S256` discovery → refused; `plain` refused
-| PKCE login against KC | 5
+| `S256` asserted on the request (`AuthorizationRequestBuilderTest`); provider metadata without `S256`, or
+  with `plain` only, refused (`PkceDowngradeTest`)
+| PKCE login against KC
 
 | xref:../requirements.adoc#CLIENT-3[CLIENT-3] | (grant hygiene)
 | `authorization_code` / `refresh_token` / `client_credentials` accepted; ROPC / implicit
   absent
-| `client_credentials` + refresh against KC | 2, 4
+| `client_credentials` + refresh against KC
 
 | xref:../requirements.adoc#CLIENT-4[CLIENT-4] | T-CLIENT-CRED
 | Configured client-auth method asserted on the recorded request; no secret in a URL.
   `PrivateKeyJwtAuthKeyFitTest`: a key of the wrong type, curve or size refused at construction
-| Each method accepted by KC | 3
+| `ClientAuthSpecIT`: `client_secret_basic` and `client_secret_post` accepted by KC, a wrong and a missing
+  secret refused; `RefreshClientAuthSpecIT`: a refresh with `client_secret_post` and `private_key_jwt`
 
 | xref:../requirements.adoc#CLIENT-5[CLIENT-5] | T-CSRF
 | Missing / mismatched `state` on the callback rejected
-| `state` round-trip on KC login | 5
+| `state` round-trip on KC login
 
 | xref:../requirements.adoc#CLIENT-6[CLIENT-6] | T-CODE-INJECTION
 | Mismatched ID-token `nonce` rejected
-| `nonce` verified against KC ID token | 5
+| `nonce` verified against KC ID token
 
 | xref:../requirements.adoc#CLIENT-7[CLIENT-7] | T-REDIRECT
 | Exact `redirect_uri` on the request; no wildcard / prefix
-| Exact-match against KC | 5
+| Exact-match against KC
 
 | xref:../requirements.adoc#CLIENT-8[CLIENT-8] | T-MIXUP
 | *Wired-flow:* `AuthorizationCodeFlow.exchange()` refuses on `iss` mismatch — token endpoint
@@ -441,20 +467,23 @@ an isolated-component or server-capability test alone does not qualify the row a
   provider recorded in the context, the order `state`, `iss`, `error` in `CallbackHandler.handle`, and a
   refused `iss` with a line separator written as one escaped log line. `DiscoveryResolverTest`: an issuer
   that differs by a trailing slash refused, with the slash named
-| Cross-provider `iss` check (KC vs Dex) | 6
+| `MixUpSpecIT`: the issuer of another realm of the same Keycloak refused before the token endpoint is
+  called; the realm's own issuer passes
 
 | xref:../requirements.adoc#CLIENT-9[CLIENT-9] | T-CODE-INJECTION
-| Code without matching `code_verifier` not redeemable
-| (covered by the PKCE login) | 5
+| `ResourceIndicatorWireFormatTest.codeExchangeNoneConfigured`: the whole token request equals the expected
+  one, with the `code_verifier` of the context that started the flow
+| `AuthCodePkceSpecIT`: Keycloak refuses a code presented with a random verifier and with the verifier of
+  another flow. The test sends these token requests with its own HTTP client, not through `exchange()`
 
 | xref:../requirements.adoc#CLIENT-10[CLIENT-10] | T-PARAM-INTEGRITY
 | *Wired-flow:* `AuthorizationCodeFlowPushedTest` — `authorizePushed` pushes exactly the validated
   parameters and returns a redirect carrying only `client_id` and `request_uri`; a provider
-  advertising no PAR endpoint is refused before any request. *Component:* `ParClient` pushes the
-  params on the authenticated back channel and returns a `request_uri` that carries none of them
+  advertising no PAR endpoint is refused before any request. *Component:* `ParClientTest`: the
+  parameters are pushed on the authenticated back channel and the `request_uri` of the answer is returned
 | PAR against KC, `PushedAuthorizationFlowSpecIT`: the
   `authorizePushed` redirect carries only `client_id` and `request_uri`, Keycloak serves the login
-  page for it, and the `request_uri` is single-use (RFC 9126 §4) | 6
+  page for it, and the `request_uri` is single-use (RFC 9126 §4)
 
 | xref:../requirements.adoc#CLIENT-11[CLIENT-11] | T-TOKEN-REPLAY
 | *Wired-flow:* a `DPoP` header reaches the recorded token / refresh request. Refusal of a
@@ -470,27 +499,31 @@ an isolated-component or server-capability test alone does not qualify the row a
   sender constraint: `UserInfoSpecIT` and `FullFlowE2EIT` send the userinfo request with a plain HTTP client.
   `DpopProofGeneratorKeyCheckTest`: an RSA proof key of 1024 bits and a private and a public
   key of two pairs (RSA, EC P-256, Ed25519, and two key types) are refused at construction with a fixed text
-| DPoP-bound token from KC (`createDpopRealm`) | 8
+| DPoP-bound token from KC (`createDpopRealm`)
 
 | xref:../requirements.adoc#CLIENT-12[CLIENT-12] | T-STEPUP
-| *Wired-flow:* challenge parsed and re-driven (carrying `max_age`); the re-driven ID token's
-  `acr` / `auth_time` are verified — a non-satisfying response is not treated as a step-up
-| KC: assert `insufficient_user_authentication`, retry with `acr_values` / `max_age`, verify
-  `acr` / `auth_time` | 5
+| *Component, not a connected test:* `StepUpHandlerTest` checks in separate cases that a parsed challenge is
+  re-driven with its `acr_values` and `max_age`, and that `verifyResult` refuses an `acr` or `auth_time`
+  that does not satisfy it; the ID token it verifies comes from no exchange. In `token-sheriff-session`,
+  `SessionStepUpTest` runs start, callback and verification in one test and refuses an unsatisfied challenge
+  (`shouldRefuseUnsatisfiedChallenge`), with a scripted start and exchange
+| `StepUpSpecIT` and `PushedStepUpSpecIT`: a challenge the test writes itself is re-driven to an authorization
+  code; neither redeems the code nor calls `verifyResult`. `BffStepUpSpecIT`: through the BFF extension the
+  session holds a newer `auth_time` after the step-up
 
 | xref:../requirements.adoc#CLIENT-13[CLIENT-13] | T-LOGOUT
 | Open-redirect / mismatched `post_logout_redirect_uri` rejected; `id_token_hint` / `state`
   sent
-| RP-initiated logout against KC (exact-matched URI) | 9
+| RP-initiated logout against KC (exact-matched URI)
 
 | xref:../requirements.adoc#CLIENT-14[CLIENT-14] | T-URL-LEAK, T-TLS-TOKEN (delegated)
 | `token_type` / artifacts checked; response `iss` confirmed; codes / tokens never in a URL
-| Token-response validation against KC | 1, 5
+| Token-response validation against KC
 
 | xref:../requirements.adoc#CLIENT-15[CLIENT-15] | (transport trust seam)
 | The configured `SSLContext` reaches *every* endpoint handler `BackChannelHttp` produces; absent
   one, the JVM default truststore is used; a rejected context still surfaces as `TransportException`
-| — (needs a private-CA / self-signed IdP fixture; not in the current provider set) | all
+| — (needs a private-CA / self-signed IdP fixture; not in the current provider set)
 
 | xref:../requirements.adoc#CLIENT-16[CLIENT-16] | T-SSRF-ADVERTISED
 | `ClientConfigurationTransportTest` (`BackChannelOriginValidation`): only a bare http(s) origin is accepted
@@ -504,7 +537,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   (`KC_HOSTNAME=https://localhost:1443`) reached over a mapped back channel
   (`backChannelOrigin=https://127.0.0.1:1443`); a DPoP-constrained `authorization_code` exchange
   and a refresh both succeed and both access tokens carry `cnf.jkt`
-  (xref:../../adr/0015-DPoP_htu_names_the_back-channel_URL_actually_contacted.adoc[ADR-0015]) | all
+  (xref:../../adr/0015-DPoP_htu_names_the_back-channel_URL_actually_contacted.adoc[ADR-0015])
 
 | xref:../requirements.adoc#CLIENT-17[CLIENT-17] | T-CHALLENGE-INJECTION
 | `InsufficientScopeChallengeParserTest`: scheme and exact `error`, `scope-token` grammar, empty-token
@@ -515,7 +548,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   quoting — all refused without an exception
 | `InsufficientScopeChallengeSpecIT`: the public parser consumed from outside `token-sheriff-client`;
   an RFC 6750 §3.1 header parses, a second scheme, a line-break injection and a different `error`
-  are refused (no OP emits `insufficient_scope` in a flow, so no Keycloak round trip) | all
+  are refused (no OP emits `insufficient_scope` in a flow, so no Keycloak round trip)
 
 | xref:../requirements.adoc#CLIENT-18[CLIENT-18] | T-URL-LEAK, T-PARAM-INTEGRITY
 | `AuthorizationRequestBuilderParametersTest`: the ordered, unmodifiable parameter map equals what
@@ -534,7 +567,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   reconciliation baseline, invalid overrides are refused before any request, the configuration is
   not mutated, concurrent calls keep their own sets,
   and the two-argument refresh form is unchanged
-| `PushedAuthorizationFlowSpecIT`: the pushed path against real Keycloak (capability-gated) | all
+| `PushedAuthorizationFlowSpecIT`: the pushed path against real Keycloak (capability-gated)
 
 | xref:../requirements.adoc#CLIENT-19[CLIENT-19] | T-DISCOVERY-STALE, T-SSRF-ADVERTISED
 | `CachingDiscoveryResolverTest`: TTL freshness, defensive copies, jitter bounds (over 200 caches
@@ -567,11 +600,11 @@ an isolated-component or server-capability test alone does not qualify the row a
   `DiscoveryCacheEnabledInjectionDeploymentTest` (the same injecting bean, cache enabled) and
   `DiscoveryCacheDisabledNoInjectionDeploymentTest` (cache disabled, no injection point)
 | `DiscoverySpecIT`: two resolutions within the TTL against the real Keycloak realm return equal,
-  independent copies, and the cache reports `RESOLVED` and `LoaderStatus.OK` | all
+  independent copies, and the cache reports `RESOLVED` and `LoaderStatus.OK`
 
 | xref:../requirements.adoc#CLIENT-20[CLIENT-20] | T-AUD-CONFUSION
 | Tampered token → pipeline rejects (`JwtTokenTamperingUtil`)
-| Real KC token validated by the pipeline | 2
+| Real KC token validated by the pipeline
 
 | xref:../requirements.adoc#CLIENT-21[CLIENT-21] | T-IDTOKEN-INTEGRITY
 | Userinfo `sub` mismatch rejected; ID-token claims validated. `UserInfoClientDocumentTest`: a userinfo
@@ -581,24 +614,24 @@ an isolated-component or server-capability test alone does not qualify the row a
   their status, and an access token that is no header value is refused with a fixed text before any request.
   `IdTokenValidationBridgeClientBindingTest`: a token of another issuer, for another client or issued to
   another one refused under a validator that checks no audience
-| Userinfo from KC, `sub` bound to the ID token | 7
+| Userinfo from KC, `sub` bound to the ID token
 
 | xref:../requirements.adoc#CLIENT-22[CLIENT-22] | T-REFRESH-THEFT, T-LOGOUT
 | *Wired-flow:* `RefreshFlow` / `TokenLifecycleManager` route through the token family; a reused
   rotated token drives RFC 7009 revocation; single-flight refresh; storage isolation
-| Refresh cycle + revocation against KC | 4, 9
+| Refresh cycle + revocation against KC
 
 | xref:../requirements.adoc#CLIENT-23[CLIENT-23] | T-CONSTRAINT-LOSS
 | Binding survives storage and refresh
-| DPoP-bound token refresh keeps `cnf.jkt` against KC | 8
+| DPoP-bound token refresh keeps `cnf.jkt` against KC
 
 | xref:../requirements.adoc#CLIENT-24[CLIENT-24] | (BFF groundwork)
 | Engine seam identical for stateful / stateless; no usable browser artifact returned
-| — (the cookie and the session belong to `token-sheriff-bff-quarkus` and `token-sheriff-session`, whose tests cover them) | 9
+| — (the cookie and the session belong to `token-sheriff-bff-quarkus` and `token-sheriff-session`, whose tests cover them)
 
 | xref:../requirements.adoc#CLIENT-25[CLIENT-25] | commons T-LEAK (delegated)
 | Engine throws typed exceptions; produces no problem+json itself
-| Quarkus edge maps to `application/problem+json`, leaking no detail | 10
+| Quarkus edge maps to `application/problem+json`, leaking no detail
 
 | xref:../requirements.adoc#CLIENT-26[CLIENT-26] | T-REFRESH-IDENTITY, T-IDTOKEN-INTEGRITY, T-REFRESH-REFUSAL
 | `RefreshResultVerifierTest`: absent and blank ID token return `null`, a valid one is returned,
@@ -612,7 +645,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   cause kept, the redemption carried, a serialization round trip degrades to `rotationUnknown()`
   without the successor. The lifecycle manager's refresh tests stay unchanged and green on the
   verifier
-| `RefreshProductionPathSpecIT`: refresh through the lifecycle manager against real Keycloak | all
+| `RefreshProductionPathSpecIT`: refresh through the lifecycle manager against real Keycloak
 
 | xref:../requirements.adoc#CLIENT-27[CLIENT-27] | T-TOKEN-REPLAY, T-CLIENT-CRED, T-SSRF-ADVERTISED, T-LOGOUT
 | `JwkPublicMembersTest`: the RSA, EC P-256 and Ed25519 member sets, coordinate left-padding and the
@@ -648,15 +681,15 @@ an isolated-component or server-capability test alone does not qualify the row a
   sends one request and returns `true` for an advertised endpoint, sends nothing and returns `false`
   without one, propagates `TransportException`, delegates to an overridden `revoke` (ADR-0006), and
   refuses invalid arguments before any request
-| — (no OP behaviour to observe; the existing suite runs on bare allow-list hosts) | all
+| — (no OP behaviour to observe; the existing suite runs on bare allow-list hosts)
 
 | xref:../requirements.adoc#CLIENT-28[CLIENT-28] | (engine boundary)
 | ArchUnit: no CDI / JAX-RS in the engine; `client → validation` only
-| — | all
+| —
 
 | xref:../requirements.adoc#CLIENT-29[CLIENT-29] | (cross-cutting)
 | Concurrent flows; *every* threat → a fail-closed adversarial unit test
-| The full `*IT` suite across providers | all
+| The full `*IT` suite against Keycloak
 
 | xref:../requirements.adoc#CLIENT-30[CLIENT-30] | (native-image contract)
 | `ClientNativeReflectionMetadataTest` and `ClientNativeRuntimeInitializationTest`: the shipped
@@ -664,7 +697,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   type (a `SecureRandom` included) enumerated from the compiled classes (xref:#_native_image_contract[])
 | `ClientNativeImageSpecIT`: inside the native executable, `credential_rejected` for Keycloak's
   `invalid_grant`, `jkt_mismatch` for a `cnf.jkt` naming another key, `accepted` for the matching
-  key | all
+  key
 
 | xref:../requirements.adoc#CLIENT-31[CLIENT-31] | T-STEPUP, T-CHALLENGE-INJECTION
 | `WwwAuthenticateParserTest`: several field values, a `Bearer` challenge before and after another
@@ -692,7 +725,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   refused, quote and backslash escaped, a negative `max_age` and a value over `MAX_LENGTH` refused,
   and the stable attribute order
 | — (the parsers and the builder are pure functions over header text; the step-up round trip
-  against Keycloak is covered under xref:../requirements.adoc#CLIENT-12[CLIENT-12]) | all
+  against Keycloak is covered under xref:../requirements.adoc#CLIENT-12[CLIENT-12])
 
 | xref:../requirements.adoc#CLIENT-32[CLIENT-32] | T-CLIENT-CRED
 | `PemKeyPairLoaderContentTest`: every `PemKeyPairRefusedException.Reason` triggered from bytes and,
@@ -702,7 +735,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   as `TOO_LARGE`); an Ed25519 key under an RSA/EC-only policy refused as `KEY_TYPE_NOT_ALLOWED` with
   `detectedKeyType()` = `ED25519`; a corrupt public key refused as `PUBLIC_KEY_NOT_DECODABLE`; RSA, EC P-256 and Ed25519 loaded through `loadContent`.
   `PemKeyPairLoaderTest` passes unedited
-| — (no OP behaviour to observe) | all
+| — (no OP behaviour to observe)
 
 | xref:../requirements.adoc#CLIENT-33[CLIENT-33] | T-TOKEN-REPLAY, T-CLIENT-CRED
 | `PublishableJwkTest`: the member order for RSA, EC P-256 and Ed25519 keys; `kid` defaulting to the
@@ -712,7 +745,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   EC-shaped maps and accepting a public-only map; `toJson()` round-tripping through a JSON parser in
   the same member order; `JwkPublicMembers.requireP256Curve` accepting P-256 parameters and refusing
   secp256k1 with the `CURVE_NOT_P256` text. `JwkPublicMembersTest` passes unedited
-| — (no OP behaviour to observe) | all
+| — (no OP behaviour to observe)
 
 | xref:../requirements.adoc#CLIENT-34[CLIENT-34] | T-STEPUP, T-PARAM-INTEGRITY
 | `StepUpResultVerifierStepUpStartTest` (also xref:../requirements.adoc#CLIENT-12[CLIENT-12]): on the entry points that take the start of the step-up, a
@@ -735,7 +768,7 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `PushedStepUpSpecIT` (capability-gated on PAR): the pushed step-up URL carries only `client_id` and
   the issued `request_uri`, and the login completes to a code bound to the step-up context through
   the production `CallbackHandler`. No unmet-`acr_values` case: Keycloak skips an unmapped,
-  non-numeric `acr_values` value instead of refusing it (see the integration-tests module README) | all
+  non-numeric `acr_values` value instead of refusing it (see the integration-tests module README)
 
 | xref:../requirements.adoc#CLIENT-35[CLIENT-35] | T-LOGOUT
 | `BackChannelLogoutHandlerTest`: an accepted token with `sid` selects `BySession`, one without
@@ -745,7 +778,7 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `BackChannelLogoutSpecIT`: Keycloak delivers logout tokens for two ephemeral clients over
   HTTPS to a sink in the application under test, and `BackChannelLogoutReceiver` reads them back; a `sid` token selects the ended session by `sid`, a `sub`-only token selects
   the user's sessions by `sub`, the same token handed in twice is refused as `REPLAYED`, and a
-  handler expecting another audience refuses the Keycloak-signed token as `AUDIENCE` | all
+  handler expecting another audience refuses the Keycloak-signed token as `AUDIENCE`
 
 | xref:../requirements.adoc#CLIENT-36[CLIENT-36] | T-PARAM-INTEGRITY, T-REFRESH-REFUSAL
 | `ResourceIndicatorValidatorTest` and `ClientConfigurationResourceTest`: the value and list rules,
@@ -757,7 +790,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   `TokenEndpointClientErrorMappingTest`: `invalid_target` typed and not retried.
   `TokenSheriffClientResourceConfigTest`: the Quarkus mapping and boot refusal
 | `ResourceIndicatorSpecIT`: Keycloak, which does not implement RFC 8707, takes one resource and
-  refuses two with HTTP 400 | all
+  refuses two with HTTP 400
 
 | xref:../requirements.adoc#CLIENT-37[CLIENT-37] | T-PENDING-EXHAUSTION, T-LOGIN-CSRF
 | `PendingAuthorizationLimitsTest`: the defaults, every floor and ceiling accepted unchanged, one step
@@ -772,7 +805,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   total bound never exceeded by concurrent starts, at most one owner when a take races an eviction, a
   source at its own bound never refused while other sources compete for the full store.
   `ClientNativeRuntimeInitializationTest`: the store is run-time initialized
-| — (an engine seam with no OP interaction; it is intended for the session and BFF layers) | all
+| — (an engine seam with no OP interaction; it is intended for the session and BFF layers)
 
 | xref:../requirements.adoc#CLIENT-38[CLIENT-38] | T-REFRESH-REFUSAL, T-REFRESH-THEFT
 | `RefreshDispositionTest`: every row of the table — session fate, revocation target, surviving token
@@ -792,7 +825,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   overriding revocation client throws during the cleanup, and the failure is logged at `DEBUG` by its
   class name only, with neither its message nor the throwable
 | — (the refusal paths against Keycloak stay with `RefreshErrorPathSpecIT`; the write outcomes need a
-  failing or emptied store, which a real OP cannot cause) | all
+  failing or emptied store, which a real OP cannot cause)
 
 | xref:../requirements.adoc#CLIENT-39[CLIENT-39] | T-LOGOUT
 | `LogoutStepTest`: the refresh token revoked before the access token with their hints, no refresh
@@ -807,13 +840,13 @@ an isolated-component or server-capability test alone does not qualify the row a
 | `LogoutStepSpecIT`: Keycloak revokes both tokens and then refuses a refresh with the revoked
   refresh token; it answers the end-session redirect with a `302` to the post-logout redirect URI
   carrying the generated or supplied state; a failing revocation endpoint still yields a completed
-  logout with its redirect; no redirect URI yields no redirect | all
+  logout with its redirect; no redirect URI yields no redirect
 
 | xref:../requirements.adoc#CLIENT-40[CLIENT-40] | T-MIXUP
 | `CallbackIssuerBindingTest`: a callback without `iss` refused when the setting is on, when the provider
   announces the parameter, and when both hold; accepted when neither does. `DiscoveryResolverTest`: the
   metadata flag read as announced, not announced and absent
-| — (Keycloak always sends `iss`, so its absence cannot be produced against a real OP) | all
+| — (Keycloak always sends `iss`, so its absence cannot be produced against a real OP)
 
 | xref:../requirements.adoc#CLIENT-41[CLIENT-41] | T-DOS, T-LEAK
 | `ProviderAnswerHandlingTest`: an access token of 5000 characters read; a body and a string above a
@@ -822,7 +855,7 @@ an isolated-component or server-capability test alone does not qualify the row a
   `CachingDiscoveryResolverAdversarialTest`: a document nesting 15000 arrays refused and the cached one
   served. `TokenResponseAdversarialTest`, `RetrievalParsingAttackDatabaseTest`, `ParClientTest`: the
   default limits
-| — (a real OP sends no answer above the limits) | all
+| — (a real OP sends no answer above the limits)
 |===
 
 == Per-increment definition of done (test view)

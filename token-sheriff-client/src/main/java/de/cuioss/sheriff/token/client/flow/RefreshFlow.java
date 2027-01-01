@@ -46,7 +46,7 @@ import java.util.Set;
  * Drives the OAuth 2.0 {@code refresh_token} grant (RFC 6749 §6) with refresh-token rotation.
  * <p>
  * The flow builds the {@code grant_type=refresh_token} request, applies the configured
- * {@link ClientAuthentication} strategy (deliverable 3), exchanges it at the token endpoint through
+ * {@link ClientAuthentication} strategy, exchanges it at the token endpoint through
  * {@link TokenEndpointClient}, and validates the returned access token through the
  * {@link TokenValidationBridge} ({@code CLIENT-20}). It returns only a validated token — a
  * successful HTTP exchange alone is never trusted.
@@ -87,25 +87,9 @@ import java.util.Set;
  * same state ({@link RedeemedValidationRefusalException}, {@link RedeemedIdentityRefusalException}), so
  * {@code classify} reads them back exactly like the flow's own refusals.
  * <p>
- * A failure raised before that point carries no redemption, and {@code classify} splits that region in
- * two rather than collapsing it. Most of it is
- * {@link RefreshFailureClassification.Kind#PRE_REDEMPTION} — a connection failure, a DNS failure, an
- * SSRF-blocked target, a {@code 5xx} — where the client has no evidence the server judged the grant and
- * keeps the presented token locally, which is what keeps a transient network fault from being mistaken
- * for a burned credential. Keeping it is not server-side validity: a token request is a non-idempotent
- * {@code POST}, so after a connection failure or a {@code 5xx} the server may already have rotated the
- * token while the client never saw the response. The exception is a {@code 4xx}
- * the authorization server attributed to the credential itself (RFC 6749 §5.2 {@code invalid_grant}),
- * raised as {@link CredentialRejectedException} and classified
- * {@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED}: nothing was redeemed and there is no
- * successor, but the credential is dead and no retry will revive it. A {@code 4xx} refusing the
- * requested scope (RFC 6749 §5.2 {@code invalid_scope}) is raised as {@link InvalidScopeException} and
- * classified {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}: no new token was issued and the
- * client has no evidence that the presented token was rotated, but repeating the request will not change
- * the answer. A {@code 4xx} refusing a requested RFC 8707 resource indicator ({@code invalid_target}) is
- * raised as {@link InvalidTargetException} and classified {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}
- * as well: the server judged the request, not the credential, so the session is kept and no retry is
- * owed.
+ * A failure for which the client has no evidence that the server processed the grant carries no
+ * redemption. What each such failure means for the presented token and the session, and why it is not
+ * one situation, is described once, in {@link RefreshFailureClassification}.
  * <p>
  * The signal rides on the exception rather than on a separate observer argument deliberately:
  * {@link #refresh(ProviderMetadata, String)} stays the one overridable entry point on this
@@ -388,11 +372,9 @@ public class RefreshFlow {
         // request sent again after a DPoP nonce challenge carries a credential of its own.
         Map<String, String> headers = Map.of();
 
-        // A failure raised here that is NOT a RedeemedResponseException happened BEFORE the server
-        // processed the request (connection failure, DNS failure, SSRF-blocked target, non-2xx), so it
-        // carries no redemption state and the presented token is left in use — except for the one
-        // non-2xx shape the server attributed to the credential itself, raised as
-        // CredentialRejectedException. It is deliberately not caught: classify sorts both by type alone.
+        // A failure raised here that is NOT a RedeemedResponseException gives no evidence that the server
+        // processed the grant, so it carries no redemption state. It is deliberately not caught: classify
+        // sorts it by type alone, and RefreshFailureClassification describes the kinds.
         TokenResponse tokenResponse = requestedResources.isEmpty()
                 ? tokenEndpointClient.requestToken(tokenEndpoint, form, headers, clientAuthentication,
                 senderConstraint)
@@ -429,7 +411,7 @@ public class RefreshFlow {
     }
 
     /**
-     * Classifies a refresh failure into the four situations a caller owes a different disposition —
+     * Classifies a refresh failure into the situations a caller owes a different disposition —
      * see {@link RefreshFailureClassification}.
      * <p>
      * <strong>What it covers, and nothing else:</strong> a failure raised by
@@ -447,7 +429,7 @@ public class RefreshFlow {
      * token exchange and says nothing about that other failure.
      * <p>
      * This is the single place the distinction is decided, and callers must use it rather than
-     * enumerate exception types. It folds in the four cases that carry no redemption of their own:
+     * enumerate exception types. It folds in the types that carry no redemption of their own:
      * {@link RedeemedResponseException}, a success status whose response was not accepted — where the
      * body could not be read, no {@link de.cuioss.sheriff.token.client.token.TokenResponse} is ever
      * constructed and rotation is therefore not computable even in principle, so it is mapped to
@@ -478,12 +460,8 @@ public class RefreshFlow {
      * {@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED}: nothing to revoke, but the session
      * must be cleared.
      * <p>
-     * {@link RefreshFailureClassification.Kind#PRE_REDEMPTION} means the client has no evidence that the
-     * server processed the grant, so it keeps the presented refresh token locally. That is what the
-     * client knows, not what the server holds: after a connection failure or a {@code 5xx} the server
-     * may already have rotated the token, and the next refresh is then refused. Treating the state as a
-     * redemption would destroy a working session over a transient network fault in the common case;
-     * treating it as a rejected credential would do the same.
+     * Every other failure is {@link RefreshFailureClassification.Kind#PRE_REDEMPTION}, which states what
+     * the client knows and not what the server holds; see {@link RefreshFailureClassification}.
      * <p>
      * A {@link JoinedRefreshException} is classified by the failure it carries: the caller that joined a
      * refresh owes the session what the caller that led it owes it.
