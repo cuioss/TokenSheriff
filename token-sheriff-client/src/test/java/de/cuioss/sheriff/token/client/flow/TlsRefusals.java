@@ -15,8 +15,13 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.commons.error.TransportException;
+import org.junit.jupiter.api.function.Executable;
+
+import java.nio.channels.ClosedChannelException;
 import java.util.Locale;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -29,8 +34,40 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public final class TlsRefusals {
 
+    /** How often an exchange runs at most until its failure names a reason. */
+    static final int MAX_ATTEMPTS = 5;
+
     private TlsRefusals() {
         // utility class
+    }
+
+    /**
+     * Runs an exchange that must be refused and returns its failure.
+     * <p>
+     * The JDK client now and then reports the channel the refusal closed instead of the refusal itself. Such a
+     * failure names no reason, so the exchange runs again, {@value #MAX_ATTEMPTS} times at most. Every other
+     * failure, a timeout among them, is returned as it is.
+     *
+     * @param exchange the exchange; it runs once per attempt, so it creates its single-use context itself
+     * @param message  what it means when the exchange is not refused
+     * @return the failure of the last attempt
+     */
+    public static TransportException assertRefused(Executable exchange, String message) {
+        TransportException failure = assertThrows(TransportException.class, exchange, message);
+        for (int attempt = 1; attempt < MAX_ATTEMPTS && isClosedChannel(failure); attempt++) {
+            failure = assertThrows(TransportException.class, exchange, message);
+        }
+        return failure;
+    }
+
+    private static boolean isClosedChannel(Throwable failure) {
+        for (Throwable current = failure; current != null;
+             current = current.getCause() == current ? null : current.getCause()) {
+            if (current instanceof ClosedChannelException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
