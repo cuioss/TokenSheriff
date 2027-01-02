@@ -352,3 +352,10 @@ From `open-decisions.md`, unchanged. Each plan was built to the default or to th
   source trees and is emitted beside another plan only on the operator's word.
 - Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 13, PLAN-15 5. PLAN-04 (estimated 76)
   needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.
+
+## Defect taken into PLAN-13 on 2027-01-02
+
+- L3-1 of PLAN-09 (`landings/PLAN-09.md`), major, a gap in a test gate and no fault of the product: `TokenEndpointClient` is exempted from the
+  coverage gate of the refresh path because it "decides nothing about a refresh" (`RefreshPathCoverageGuardTest.java:89-90`,
+  `token-sheriff-client/pom.xml:343-347`). It decides whether a refresh counts as rejected, refused for its scope, or already redeemed
+  (`TokenEndpointClient.java:311-330, 574-597`). Owned by PLAN-13, deliverable 8, on the operator's word.

@@ -5,10 +5,10 @@ workstream: WS-02
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 >
-> **Scope.** Seven deliverables: the residue of PLAN-05 (#1100, #1107) and SD-7 and a rename as decided by the operator. `landings/PLAN-05.md`
-> is in this epic.
+> **Scope.** Eight deliverables: the residue of PLAN-05 (#1100, #1107), SD-7, a rename, and a gap in the coverage gate that PLAN-09 left
+> (#1121), the last three as decided by the operator. `landings/PLAN-05.md` and `landings/PLAN-09.md` are in this epic.
 >
-> **Size.** One pull request, about 50 files. If it grows past the limit, deliverables 5 and 6 are the second one.
+> **Size.** One pull request, about 52 files. If it grows past the limit, deliverables 5 and 6 are the second one.
 >
 > **Grounding.** Every OBSERVED claim was read at `239e656c` (2026-12-30), and again at `947c391b` (2027-01-02) where a cited file
 > had changed. No defect was reproduced by a run.
@@ -88,6 +88,16 @@ count the attacks it stops. This plan closes the three and two smaller gaps besi
    the tests of the challenge parsers pass with no assertion changed.
    - Skills: pm-dev-java:java-core, pm-dev-java:javadoc
    - Persona: implementer
+8. **`TokenEndpointClient` is under the gate of the refresh path** (`landings/PLAN-09.md` L3-1, decision of the operator of 2027-01-02). The
+   guard exempts the class because it "decides nothing about a refresh". It decides whether an answer is a rejected credential, a
+   refused scope, sent again with a nonce, or already redeemed, and `RefreshFlow` sorts a failed refresh by these types. Add the class to
+   the includes of the execution `refresh-path-coverage-check` in the client `pom.xml`, take it out of `NOT_REFRESH_PATH` in
+   `RefreshPathCoverageGuardTest`, and correct the comment in the `pom.xml` that says four `Token*` classes decide nothing. Measure first
+   whether the class meets the floors (0.90 instructions, 0.80 branches); write the missing tests for the refresh answers, never lower a floor.
+   Done-when: the gate passes with the class in the list; a run of the gate without the tests that reach `TokenEndpointClient` fails and
+   names the class; no text says that it decides nothing about a refresh.
+   - Skills: pm-dev-java:junit-core, pm-dev-java:java-core
+   - Persona: module-tester
 
 Done-when for the plan: every deliverable above meets its Done-when or is named as left out; the build of the changed modules
 and of the modules that depend on them passes; the integration tests pass; the pull request changes at most 100 files; the
@@ -134,6 +144,8 @@ and resolved; the pull request names every id.
   - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
 - OBSERVED: the collector of the validation extension registers every event type — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/metrics/JwtMetricsCollector.java` (lines 133 and 231)
   - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Loops over EventType.values()
+- OBSERVED: the gate leaves out `TokenEndpointClient`, which decides what a failed refresh is — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/RefreshPathCoverageGuardTest.java` (lines 88 to 90) and `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java` (lines 311 to 330 and 574 to 597)
+  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshPathCoverageGuardTest.java:88-90 exempts it; TokenEndpointClient.java:311-330, 574-597 decide; RefreshFlow.java:485-492 sorts by the types
 
 ## Expected Surface
 
@@ -184,13 +196,14 @@ and resolved; the pull request names every id.
 - OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeRoundTripTest.java`
 - OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/flow/WwwAuthenticateParserTest.java`
 - HYPOTHESIS: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParsedChallenge.java` (the new name of `ParsedBearerChallenge.java`, does not exist yet)
+- OBSERVED: `token-sheriff-client/pom.xml`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/RefreshPathCoverageGuardTest.java`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-15
-- Overlaps with: PLAN-09 (client classes, tests and documents) and PLAN-10 (session layer and client extension); never beside
-  either of them. PLAN-04, PLAN-06 and PLAN-08 share `doc/LogMessages.adoc` or the shared event types
-- Adjacent to: PLAN-09, which corrects the Javadoc on unknown rotation; leave those sentences to it
+- Overlaps with: PLAN-10 (session layer and client extension); never beside it. PLAN-08 shares `doc/LogMessages.adoc` or the shared event types
+- Adjacent to: PLAN-09, which has landed (#1121) and corrected the Javadoc on unknown rotation
 
 ## Hand-Off Command
 

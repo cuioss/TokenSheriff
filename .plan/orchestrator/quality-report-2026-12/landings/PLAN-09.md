@@ -99,6 +99,6 @@ L3-2 to L3-4. From the landing: old review labels (M8, H8, "deliverable 9") in t
 
 Profile `default`: nothing is staged without the operator's word.
 
-- L3-1 (major): reported to the operator on 2027-01-02.
+- L3-1 (major): PLAN-13, deliverable 8, on the operator's word of 2027-01-02.
 - L3-5: note of PLAN-03 (deliverable 21).
 - Minors: kept in this record.

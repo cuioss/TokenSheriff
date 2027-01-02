@@ -43,7 +43,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 - The five staged specs were read again on 2027-01-02 at `947c391b` where a cited file had changed. The section "Re-Grounding Notes" of a spec counts before its deliverables.
 - Order: PLAN-14 and PLAN-08 are free to start. PLAN-13 waits for PLAN-15 and shares 16 files with PLAN-10. PLAN-03 names whole source
   trees and is emitted beside another plan only on the operator's word. PLAN-10 is held (Watches).
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-08 70, PLAN-10 86, PLAN-13 50, PLAN-14 10. PLAN-06 (estimated 67) took 79, PLAN-09
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-08 70, PLAN-10 86, PLAN-13 52, PLAN-14 10. PLAN-06 (estimated 67) took 79, PLAN-09
   (estimated 81) took 91. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Order and sizes of the queue, replaced on 2027-01-02" — the order before PLAN-06 and PLAN-09 landed
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
@@ -207,6 +207,8 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2027-01-02 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 34 issues, and the
   plans left change the modules that hold them) and on `jjwt` (97; alert 146 names no fixed version) stay. The stale sentence on "five
   refresh-path classes" in `AGENTS.md` is carried by PLAN-03, deliverable 21 (96). SC-2 and `SECURITY.md` were decided before.
+- 2027-01-02 — `handle-open`, answer of the operator on the gate gap of `TokenEndpointClient` (L3-1 of PLAN-09): into PLAN-13, as
+  deliverable 8. With this every item of the run is put to the operator.
 
 ## Open Defects
 
@@ -222,10 +224,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 > ↪ Archived to history.md § "Defect taken into PLAN-14 on 2027-01-01" — the unstable `BffLoginSpecIT` was fixed by #1121 (PLAN-09), so PLAN-14 no longer holds it
 
-- L3-1 of PLAN-09 (`landings/PLAN-09.md`), major, a gap in a test gate and no fault of the product: `TokenEndpointClient` is exempted from the
-  coverage gate of the refresh path because it "decides nothing about a refresh" (`RefreshPathCoverageGuardTest.java:89-90`,
-  `token-sheriff-client/pom.xml:343-347`). It decides whether a refresh counts as rejected, refused for its scope, or already redeemed
-  (`TokenEndpointClient.java:311-330, 574-597`). No plan owns it.
+> ↪ Archived to history.md § "Defect taken into PLAN-13 on 2027-01-02" — the gate gap of `TokenEndpointClient` is deliverable 8 of PLAN-13
 
 ## Watches
 
