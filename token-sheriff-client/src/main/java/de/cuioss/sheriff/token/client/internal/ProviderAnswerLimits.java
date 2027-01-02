@@ -190,15 +190,15 @@ public final class ProviderAnswerLimits {
      *   <li><strong>The same name.</strong> Names are compared as the parser reads them, with their
      *       escapes resolved, so a name written with a Unicode escape repeats the same name written
      *       plainly.</li>
-     *   <li><strong>The same hash.</strong> The generated converters do not compare names once a document
-     *       leaves the member order they expect: they select the field of a member by the 32-bit FNV-1a
-     *       hash of its name alone, and the last member wins. A second name with the hash of {@code sub}
-     *       would therefore be read as the subject, although no name occurs twice. The hashes are taken
-     *       from the library's own functions, the two the converters call
-     *       ({@link JsonReader#fillName()} and {@link JsonReader#getLastHash()}; they differ for a name
-     *       that holds a backslash), so the check follows the library and holds no copy of the
-     *       algorithm. A member is refused when either of its hashes is one of an earlier member.</li>
+     *   <li><strong>The same hash.</strong> The generated converters do not compare names: they select the
+     *       field of a member by the 32-bit FNV-1a hash of its name alone, and the last member wins. A
+     *       second name with the hash of {@code sub} would therefore be read as the subject, although no
+     *       name occurs twice.</li>
      * </ul>
+     * One comparison covers both. The hash is taken from {@link JsonReader#fillName()}, the one function
+     * the converters select by, so the check follows the library and holds no copy of the algorithm. It
+     * is the hash of the name with its escapes resolved, so equal names always have equal hashes.
+     * <p>
      * Only the top level is inspected: nested objects are skipped as values. A body whose top level is
      * not an object is left to the deserializer, which already rejects it.
      * <p>
@@ -215,39 +215,24 @@ public final class ProviderAnswerLimits {
      */
     public Optional<String> duplicateTopLevelMember(byte[] json) throws IOException {
         try {
-            // Two readers walk the same members in step: one resolves the escapes of a name, the other
-            // computes the hashes the converters bind by. One reader cannot give both for one name.
-            JsonReader<Object> names = dslJson().newReader(json, json.length);
-            if (names.getNextToken() != '{' || names.getNextToken() == '}') {
+            JsonReader<Object> reader = dslJson().newReader(json, json.length);
+            if (reader.getNextToken() != '{' || reader.getNextToken() == '}') {
                 return Optional.empty();
             }
-            JsonReader<Object> hashes = dslJson().newReader(json, json.length);
-            hashes.getNextToken();
-            hashes.getNextToken();
-            Set<String> seenNames = new HashSet<>();
             Set<Integer> seenHashes = new HashSet<>();
             while (true) {
-                String name = names.readKey();
-                int boundHash = hashes.fillName();
-                int rawHash = hashes.getLastHash();
-                boolean repeated = !seenNames.add(name) || seenHashes.contains(boundHash)
-                        || seenHashes.contains(rawHash);
-                if (repeated) {
-                    return Optional.of(name);
+                if (!seenHashes.add(reader.fillName())) {
+                    return Optional.of(reader.getLastName());
                 }
-                seenHashes.add(boundHash);
-                seenHashes.add(rawHash);
-                hashes.getNextToken();
-                hashes.skip();
-                byte next = names.skip();
+                reader.getNextToken();
+                byte next = reader.skip();
                 if (next == '}') {
                     return Optional.empty();
                 }
                 if (next != ',') {
                     throw new IOException("Expecting ',' or '}' after a top-level member value");
                 }
-                names.getNextToken();
-                hashes.getNextToken();
+                reader.getNextToken();
             }
         }
         // cui-rewrite:disable InvalidExceptionUsageRecipe
