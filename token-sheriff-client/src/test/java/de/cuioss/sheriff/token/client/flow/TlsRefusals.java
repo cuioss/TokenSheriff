@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>
  * A timeout reaches the caller in the same exception type as a refused certificate, and the server answers no
  * request in either case. Only the text of the cause tells them apart, so a test of a refusal reads it.
+ *
+ * @since 1.0
  */
 public final class TlsRefusals {
 
@@ -55,7 +57,8 @@ public final class TlsRefusals {
      */
     public static String causeChain(Throwable throwable) {
         StringBuilder builder = new StringBuilder();
-        for (Throwable current = throwable; current != null; current = current.getCause()) {
+        for (Throwable current = throwable; current != null;
+                current = current.getCause() == current ? null : current.getCause()) {
             if (current.getMessage() != null) {
                 builder.append(current.getMessage()).append(" | ");
             }

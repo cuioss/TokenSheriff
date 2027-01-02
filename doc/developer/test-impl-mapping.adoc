@@ -254,7 +254,8 @@ fit the algorithm refused at construction, and an EC key its provider names `ECD
 `DiscoveryResolverTest.java`), `DiscoveryResolverTest`, `ProviderMetadataTest`
 
 |`dpop`
-|`DpopProofGeneratorJktGoldenTest`, `DpopProofGeneratorKeyCheckTest` (a weak RSA proof key and a key pair
+|`DpopProofGeneratorConcurrencyTest` (the `jti` memory intact under concurrent proofs, `CLIENT-11`),
+`DpopProofGeneratorJktGoldenTest`, `DpopProofGeneratorKeyCheckTest` (a weak RSA proof key and a key pair
 of two halves refused at construction, `CLIENT-11`), `DpopProofGeneratorTest`, `JwkPublicMembersTest`,
 `PublishableJwkTest` (publishable JWK and the public P-256 check, `CLIENT-33`),
 `SenderConstraintTest`
@@ -320,6 +321,7 @@ rule); JSON string escaping is tested by
 |`ConstraintPreservationTest`, `RefreshDispositionTest` (every row of the published refresh
 disposition table, `CLIENT-38`), `RevocationClientTest`, `StorageIsolationTest`,
 `StoredTokenTest`, `TokenLifecycleManagerApplyRefreshTest`,
+`TokenLifecycleManagerConcurrencyTest` (the family map intact across concurrent sessions, `CLIENT-22`),
 `TokenLifecycleManagerFamilyEvictionTest`, `TokenStoreTest`
 
 |`logout`
@@ -349,7 +351,9 @@ reaching a joining caller as the cause of its own exception, and a store `Illega
 refusal, `CLIENT-38`), `RefreshSessionRemovedCleanupTest` (a session removed while its refresh was
 in flight returns empty even when the cleanup fails, `CLIENT-38`), `RefreshFamilyReseedTest`,
 `RefreshIdTokenValidationQuarantineTest`, `RefreshInFlightFailureTest`,
-`RefreshPostRedemptionQuarantineTest`, `RefreshBearerTest` (`refreshBearer` declining a
+`RefreshPostRedemptionQuarantineTest`, `RefreshRevocationTest` (the endpoint, hint and client
+authentication of every refresh-path revocation, one that fails, and no revocation endpoint, `CLIENT-22`),
+`RefreshBearerTest` (`refreshBearer` declining a
 sender-constrained bundle with no request sent and refreshing a bearer one, and a caller of either
 method joining the other's in-flight refresh, `SESSION-5`), `RotationResultTest` (including `grantedScopes()`),
 `RotationReuseDetectionTest`, `SubBindingValidatorTest`, `TokenResponseTest`,
@@ -364,8 +368,8 @@ drive the retrieval path across several production packages.
 
 Fixtures that are not test classes: `NativeImageClassScanner` (root package),
 `CachingDiscoveryResolverSupport` (`discovery`), `DpopBoundAccessTokens`, `FailingAfterStatusHttpClient`,
-`TokenEndpointStubDispatcher` and `WiredFlowTestSupport` (`flow`), `HeaderLineBreakAttackDatabase`
-(`hardening`), `RawHttpServer` and `StubHttpClient` (`internal`), and `RefreshDispositionTestSupport`, `RefreshTestSupport` and `ScriptedTokenStore` (`token`).
+`NearMiss`, `TlsRefusals`, `TokenEndpointStubDispatcher` and `WiredFlowTestSupport` (`flow`), `AttackPayloads`
+and `HeaderLineBreakAttackDatabase` (`hardening`), `RawHttpServer` and `StubHttpClient` (`internal`), and `RefreshDispositionTestSupport`, `RefreshTestSupport` and `ScriptedTokenStore` (`token`).
 `RawHttpServerTest` (`internal`) checks the `RawHttpServer` fixture, not production code.
 
 [#session]

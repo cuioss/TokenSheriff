@@ -18,6 +18,8 @@ package de.cuioss.sheriff.token.client.hardening;
 /**
  * Places an attack payload inside an answer that is valid apart from it, so that the payload reaches the
  * reader of the value and is not refused before it because the answer as a whole is malformed.
+ *
+ * @since 1.0
  */
 public final class AttackPayloads {
 

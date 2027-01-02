@@ -84,8 +84,9 @@ import java.util.function.Supplier;
  * signature when the generator is built.
  * <p>
  * <strong>Replay defence:</strong> every emitted proof carries a fresh, single-use {@code jti}. The
- * generator remembers the last 10,000 identifiers it has issued and fails closed if its {@code jti}
- * source repeats one of them. A repetition of an older identifier is not detected; the random
+ * generator remembers the 10,000 identifiers its {@code jti} source named most recently, a refused
+ * repetition included, and fails closed if the source repeats one of them. A repetition of an identifier
+ * that has left this memory is not detected; the random
  * {@code jti} of the public constructor makes one improbable. Instances are safe for concurrent use.
  *
  * @since 1.0

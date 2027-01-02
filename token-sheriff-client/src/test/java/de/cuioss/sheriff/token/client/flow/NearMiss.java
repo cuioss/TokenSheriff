@@ -22,6 +22,8 @@ package de.cuioss.sheriff.token.client.flow;
  * section 2 calls {@code sub} a case-sensitive string, and in the others, which are base64url text, the case
  * is part of the value. A mismatch test that uses an unrelated value stays green when the comparison starts
  * to ignore the case or surrounding white space.
+ *
+ * @since 1.0
  */
 public enum NearMiss {
 

@@ -240,7 +240,7 @@ component the hostile input directly, and asserts rejection:
   and `shouldRejectOAuthError` sees an error response refused. `AuthorizationCodeFlowPushedTest` asserts that
   the pushed body is exactly the validated parameter set (`shouldPushBuilderParameters`) and that the redirect
   carries only `client_id` and `request_uri` (`shouldRedirectWithReferenceOnly`); the second is the evidence that
-  no pushed parameter leaks to the front channel.
+  no other pushed parameter leaks to the front channel.
 
 | xref:../threat-model.adoc#T-URL-LEAK[T-URL-LEAK]
 | `AuthorizationRequestBuilderParametersTest`, `AuthorizationCodeFlowOptionsTest` and
@@ -337,8 +337,9 @@ the `token-sheriff-quarkus-integration-tests` module rather than standing up a n
 image::../../resources/diagrams/multi-idp-test-topology.svg["Multi-IdP integration-test container topology — one Docker Compose network hosting the integration-test runner and the Keycloak (always-on) / Dex / Zitadel (profile-gated) providers, with Postgres backing Zitadel", align=center]
 
 The client tests are *Keycloak-specific*. `BearerAuthSpecIT` and `TokenValidationSpecIT`, which test the
-validation extension, are the only ones parameterized over `TestProviders` and so run against Dex and
-Zitadel too; for them `TestRealm.Capability` skips a provider that does not offer a feature.
+validation extension, are the only ones parameterized over `TestProviders`, where `TestRealm.Capability`
+leaves out a provider that does not offer a feature. Only `TokenValidationSpecIT` runs against Dex and
+Zitadel too: the features `BearerAuthSpecIT` asks for are offered by Keycloak alone.
 
 === The three case classes
 

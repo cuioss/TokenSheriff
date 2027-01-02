@@ -727,7 +727,8 @@ public class TokenLifecycleManager {
      * {@link RefreshFlow} by the caller, which must then hand a rotated refresh token back through
      * {@link #applyRefresh} together with an access token the session is to hold.
      * Every revocation is best-effort and is attempted only when the provider advertises a revocation
-     * endpoint. A redemption whose response names no refresh token has no known successor and so revokes nothing.
+     * endpoint. A refused token response that names no refresh token has no known successor, so its quarantine
+     * revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
      * clear is attempted through the single fail-closed clear. That clear
      * spares a stored bundle whose refresh token is none of this exchange's own, with no recency check:
@@ -1727,7 +1728,7 @@ public class TokenLifecycleManager {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(sessionId.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest, 0, 4);
-        } catch (NoSuchAlgorithmException _) {
+        } catch (NoSuchAlgorithmException e) {
             return "********";
         }
     }
