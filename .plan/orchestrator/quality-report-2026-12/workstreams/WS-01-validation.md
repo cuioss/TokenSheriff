@@ -20,8 +20,8 @@ Owns `token-sheriff-validation`: what it decides about a token (pipelines, claim
 
 | Plan | Status | Notes |
 |------|--------|-------|
-| PLAN-04-validation-key-loading-and-configuration | staged | Validation: key loading, issuer configuration, transport and log texts |
-| PLAN-06-validation-keys-dpop-jwe | staged | Validation: key acceptance, DPoP proofs and JWE decryption |
+| PLAN-04-validation-key-loading-and-configuration | shipped | Validation: key loading, issuer configuration, transport and log texts |
+| PLAN-06-validation-keys-dpop-jwe | shipped | Validation: key acceptance, DPoP proofs and JWE decryption |
 | PLAN-08-validation-refusals-tests-documents | staged | Validation: refusal rules, test accuracy and the security documents |
 
 ## Sequencing and Surface Notes

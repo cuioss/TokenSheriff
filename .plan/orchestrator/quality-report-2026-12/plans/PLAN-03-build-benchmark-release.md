@@ -519,254 +519,260 @@ file were read. Where a note below differs from one above, the note below counts
 - Deliverable 15: a cache hit looks up the signing key since #1122. Older numbers of the hit path do not compare.
 - `AGENTS.md` names the cause of the dead host ports and the remedy since #1123; nothing is left to do for it here.
 
+Read again at `16778015` (2027-01-02), after #1125, #1126 and #1120 (PLAN-15) landed. Only the claims that cite a changed file
+were read; all of them hold.
+
+- #1126 raised the organisation's workflows to 0.54.2: one line in each of seven workflow files, no line number moved.
+- #1125 raised the overrides for `glob` and `minimatch` in the deployment module of the validation extension; alert 151 is closed.
+
 ## Claim Labels
 
 - OBSERVED: the converter matches `Requests/sec`, latency and percentiles only; no pattern for failure lines — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/converter/WrkBenchmarkConverter.java`
   § `parseWrkFile` (lines 111-158)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java lines 48-52 hold only Requests/sec, latency and percentile patterns; parseWrkFile (111-158) reads no Non-2xx or Socket errors line
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java lines 48-52 hold only Requests/sec, latency and percentile patterns; parseWrkFile (111-158) reads no Non-2xx or Socket errors line
 - OBSERVED: one benchmark per file; a file without throughput is logged and skipped — read at the same file
   § `convertDirectory`, `parseWrkFile` (lines 65-89, 116-120)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java: convertDirectory adds one benchmark per .txt file (74-77); parseWrkFile logs and returns null without Requests/sec (116-120)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java: convertDirectory adds one benchmark per .txt file (74-77); parseWrkFile logs and returns null without Requests/sec (116-120)
 - OBSERVED: `parseSingleBenchmarkMetadata` puts one entry per file — read at
   `benchmarking/benchmark-integration-wrk/src/main/java/de/cuioss/sheriff/token/wrk/benchmark/WrkResultPostProcessor.java`
   § `parseSingleBenchmarkMetadata` (lines 282-321)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkResultPostProcessor.java 282-321: the loop overwrites name and times, and one put follows it (315-316)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkResultPostProcessor.java 282-321: the loop overwrites name and times, and one put follows it (315-316)
 - OBSERVED: the four ablation executions write `wrk-ablation-results.txt` — read at
   `benchmarking/benchmark-integration-wrk/pom.xml` § ablation execution (lines 216-247)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking/benchmark-integration-wrk/pom.xml:218-230: one execution runs ablation_benchmark_dispatcher.sh into wrk-ablation-results.txt; the dispatcher loops over four scripts (line 17)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking/benchmark-integration-wrk/pom.xml:218-230: one execution runs ablation_benchmark_dispatcher.sh into wrk-ablation-results.txt; the dispatcher loops over four scripts (line 17)
 - OBSERVED: the copy step swallows its error — read at `benchmarking/benchmark-integration-wrk/pom.xml`
   § `copy-jfr-output` (lines 607-622)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking/benchmark-integration-wrk/pom.xml:619: copy-jfr-output (608-622) ends the cp with 2>/dev/null and an echo fallback
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking/benchmark-integration-wrk/pom.xml:619: copy-jfr-output (608-622) ends the cp with 2>/dev/null and an echo fallback
 - OBSERVED: `jwt_benchmark.sh` checks only that `TOKEN_DATA` is not empty — read at
   `benchmarking/benchmark-integration-wrk/src/main/resources/wrk-scripts/jwt_benchmark.sh` (lines 55-64)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: jwt_benchmark.sh 55-60 tests only that TOKEN_DATA is non-empty, then starts wrk (71-78)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: jwt_benchmark.sh 55-60 tests only that TOKEN_DATA is non-empty, then starts wrk (71-78)
 - OBSERVED: the health check asks liveness, Prometheus and Keycloak, and validates no token — read at
   `benchmarking/benchmark-integration-wrk/src/main/resources/wrk-scripts/pre-benchmark-health-check.sh`
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: pre-benchmark-health-check.sh 22-43 curls /q/health/live, Prometheus and Keycloak; no token is sent
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: pre-benchmark-health-check.sh 22-43 curls /q/health/live, Prometheus and Keycloak; no token is sent
 - OBSERVED: the stop action kills every `python.*http.server` process — read at `benchmarking/scripts/serve-reports.sh`
   (lines 16-44)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: serve-reports.sh 20 greps every python.*http.server or SimpleHTTPServer process and lines 28-40 kill each
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: serve-reports.sh 20 greps every python.*http.server or SimpleHTTPServer process and lines 28-40 kill each
 - HYPOTHESIS: the headline depends on the order of `Files.list` and can be `mockJwtValidation` — confirm/refute at
   `WrkBenchmarkConverter.java` § `createOverview` (lines 203-239) (verify-at-outline)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java 69 uses unordered Files.list; 205-208 takes the first name with jwt or Validation; the ablation file starts with mockJwtValidation
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java 69 uses unordered Files.list; 205-208 takes the first name with jwt or Validation; the ablation file starts with mockJwtValidation
 - HYPOTHESIS: the values of the report probes (48.0K ops/s with all requests refused; headline 20.0K ops/s) — the probes
   were not rerun; confirm by the new tests (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The 48.0K and 20.0K probe values need a run; reading only shows the paths (WrkBenchmarkConverter.java 116-156 and 203-239)
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The 48.0K and 20.0K probe values need a run; reading only shows the paths (WrkBenchmarkConverter.java 116-156 and 203-239)
 - Verify-first clause (part A): before the limit of deliverable 1 is fixed, read one real result file of a CI run for the share of
   failed requests of a healthy run.
 - OBSERVED: heap takes the first matching series — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/metrics/BenchmarkMetricsTransformer.java`
   § `findHeapMemory` (lines 272-280)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkMetricsTransformer.java 272-280: findHeapMemory takes findFirst of the series with area heap; the fixture jvm_memory_used.json has three
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkMetricsTransformer.java 272-280: findHeapMemory takes findFirst of the series with area heap; the fixture jvm_memory_used.json has three
 - OBSERVED: the total is the sum of all success series plus errors — read at the same file § cache statistics (lines 205-229)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkMetricsTransformer.java 209-224: total is the delta sum of all success series plus all error series
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkMetricsTransformer.java 209-224: total is the delta sum of all success series plus all error series
 - OBSERVED: missing CPU, heap, GC and threads become 0, cores default to 4 — read at the same file (lines 83-108, 147-194)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkMetricsTransformer.java 87 defaults cores to 4; 103-106, 148-150, 163 and 184-193 write 0 for missing CPU, heap, GC and threads
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkMetricsTransformer.java 87 defaults cores to 4; 103-106, 148-150, 163 and 184-193 write 0 for missing CPU, heap, GC and threads
 - OBSERVED: status is always `success` and `healthy` — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/report/GitHubPagesGenerator.java`
   § `createLatestEndpoint`, `createStatusEndpoint` (lines 122-210)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: GitHubPagesGenerator.java 128 always puts STATUS_SUCCESS and line 191 always STATUS_HEALTHY
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: GitHubPagesGenerator.java 128 always puts STATUS_SUCCESS and line 191 always STATUS_HEALTHY
 - OBSERVED: trend points are parsed from display strings — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/report/TrendDataProcessor.java`
   § `extractDataPoint`, `parseMetricValue` (lines 256-317)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TrendDataProcessor.java 265-271 read overview throughput and latency strings through parseMetricValue (289-317), which drops the unit
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: TrendDataProcessor.java 265-271 read overview throughput and latency strings through parseMetricValue (289-317), which drops the unit
 - OBSERVED: a missing latency is 0 — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/converter/WrkBenchmarkConverter.java`
   § `resolveLatencyMs` (lines 249-258)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java 249-258: resolveLatencyMs returns 0 without P50 and average
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: WrkBenchmarkConverter.java 249-258: resolveLatencyMs returns 0 without P50 and average
 - OBSERVED: integration score is `min(50, throughput/200) + max(0, 50 - latency/2)` — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/report/MetricsComputer.java` (lines 173-177)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: MetricsComputer.java 173-177: throughput/200 capped at 50 plus max(0, 50 - latency/2), both cut to int
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: MetricsComputer.java 173-177: throughput/200 capped at 50 plus max(0, 50 - latency/2), both cut to int
 - OBSERVED: the tooltip limits are 95 and 85 downwards and the score axis ends at 100 — read at
   `benchmarking/benchmarking-common/src/main/resources/templates/data-loader.js` (lines 511-533)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: data-loader.js 526-533 grades at 95, 85, 75, 65, 55 (tooltip line 461); y-score axis has max 100 (line 516)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: data-loader.js 526-533 grades at 95, 85, 75, 65, 55 (tooltip line 461); y-score axis has max 100 (line 516)
 - HYPOTHESIS: the probe values of the report (99 to 96 for a much slower run, 5 MB of 86 MB heap) — not rerun; confirm by the
   new tests (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The 99 to 96 and 5 MB of 86 MB probes need a run; reading shows only the code paths (MetricsComputer 173-177, Transformer 272-280)
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The 99 to 96 and 5 MB of 86 MB probes need a run; reading shows only the code paths (MetricsComputer 173-177, Transformer 272-280)
 - Verify-first clause (part B): before deliverable 6, list every reader of the score and the trend (badges, pages, API files), so that
   none keeps the old rule.
 - OBSERVED: the history fetch has `continue-on-error: true` — read at `.github/workflows/benchmark.yml`
   § `Fetch Previous History` (lines 73-82)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 64-74: Fetch Previous History still has continue-on-error true (line 74); it now also sets persist-credentials false
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 64-74: Fetch Previous History still has continue-on-error true (line 74); it now also sets persist-credentials false
 - OBSERVED: the deployment removes the target directory, copies, commits and pushes once — read at the same file
   § `Deploy to cuioss.github.io` (lines 138-149)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 175-201, now in job deploy: rm -rf, cp, one commit, one git push; new skip only when a re-run finds newer results (184-191)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 175-201, now in job deploy: rm -rf, cp, one commit, one git push; new skip only when a re-run finds newer results (184-191)
 - OBSERVED: the concurrency group is `${{ github.workflow }}-${{ github.ref }}` — read at the same file (lines 16-18)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 16-18: group is workflow plus github.ref, cancel-in-progress false
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 16-18: group is workflow plus github.ref, cancel-in-progress false
 - OBSERVED: `contents: write` and the App token in the second step, without `permission-*` inputs — read at the same file
   (lines 28-45)
-  - verdict: contradicted | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 10). Read: benchmark.yml 28-30: benchmark job has contents read and no App token; the token is in job deploy (157-165) with permission-contents write, one repository
+  - verdict: contradicted | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 10). Read: benchmark.yml 28-30: benchmark job has contents read and no App token; the token is in job deploy (157-165) with permission-contents write, one repository
 - OBSERVED: the assemble step passes `--history-dir` (the fix of BT-3) — read at the same file (lines 113-121)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 105-113: the assemble step passes --history-dir (line 110)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml 105-113: the assemble step passes --history-dir (line 110)
 - OBSERVED: the badge trend is computed after `archiveCurrentRun` — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/report/ReportDataGenerator.java`
   § `generateDataFiles` region (lines 102-122)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ReportDataGenerator.java 107 archives the current run; 115-122 then loads history and computes the badge trend
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ReportDataGenerator.java 107 archives the current run; 115-122 then loads history and computes the badge trend
 - OBSERVED: `hasHistoricalData` uses `resolveHistoryDir` — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/report/HistoricalDataManager.java`
   (lines 122-152)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HistoricalDataManager.java 122-136: hasHistoricalData uses resolveHistoryDir (146-152), which honours benchmark.history.dir
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: HistoricalDataManager.java 122-136: hasHistoricalData uses resolveHistoryDir (146-152), which honours benchmark.history.dir
 - HYPOTHESIS: an older run can finish last and replace a newer result, or its push is refused — confirm at
   `.github/workflows/benchmark.yml` with the run history (verify-at-outline)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml: tag and merge runs get different groups (17) and the newer-results guard applies only to attempt > 1 (185); run history not read
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark.yml: tag and merge runs get different groups (17) and the newer-results guard applies only to attempt > 1 (185); run history not read
 - HYPOTHESIS: the sparse checkout of a history path that does not exist yet succeeds, so a failed step means a failed read —
   confirm at `actions/checkout` behaviour before the flag is removed (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Depends on actions/checkout behaviour for a missing sparse path; benchmark.yml 64-74 cannot settle it
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Depends on actions/checkout behaviour for a missing sparse path; benchmark.yml 64-74 cannot settle it
 - Verify-first clause (part C): before deliverable 10, check which secrets and which token each step of the job needs; the history fetch
   reads a public repository and should need none.
 - OBSERVED: malformed text `not.a.valid.jwt.token`, signature suffix `.invalidSignature123`, `validateMixed` returns any
   `TokenValidationException` — read at
   `benchmarking/benchmark-core/src/main/java/de/cuioss/sheriff/token/validation/benchmark/delegates/ErrorLoadDelegate.java`
   (lines 58, 165-178, 268-277)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ErrorLoadDelegate.java 58 not.a.valid.jwt.token, 274 .invalidSignature123, 165-178 returns any TokenValidationException
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: ErrorLoadDelegate.java 58 not.a.valid.jwt.token, 274 .invalidSignature123, 165-178 returns any TokenValidationException
 - OBSERVED: the JFR success flag comes from the expected token type — read at
   `benchmarking/benchmark-core/src/main/java/de/cuioss/sheriff/token/validation/benchmark/jfr/benchmarks/MixedJfrBenchmark.java`
   (lines 64-109)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: MixedJfrBenchmark.java 70 and 95 derive isValid from the selected token; 81 and 106 pass it to withSuccess
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: MixedJfrBenchmark.java 70 and 95 derive isValid from the selected token; 81 and 106 pass it to withSuccess
 - OBSERVED: configured names lack `WithJfr`; logging file given as a relative path — read at
   `benchmarking/benchmark-core/src/main/java/de/cuioss/sheriff/token/validation/benchmark/JfrBenchmarkRunner.java`
   (lines 60-61, 92-93) and `benchmarking/benchmark-core/pom.xml` (line 237)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JfrBenchmarkRunner.java:60-61 names lack WithJfr, the methods carry it (CoreJfrBenchmark.java:62,75); JfrBenchmarkRunner.java:92 and benchmark-core/pom.xml:237 pass a bare logging file name
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: JfrBenchmarkRunner.java:60-61 names lack WithJfr, the methods carry it (CoreJfrBenchmark.java:62,75); JfrBenchmarkRunner.java:92 and benchmark-core/pom.xml:237 pass a bare logging file name
 - OBSERVED: the benchmark package logger is `OFF` — read at
   `benchmarking/benchmarking-common/src/main/resources/benchmark-logging.properties` (line 29)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark-logging.properties 29: de.cuioss.sheriff.token.validation.benchmark.level=OFF
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmark-logging.properties 29: de.cuioss.sheriff.token.validation.benchmark.level=OFF
 - OBSERVED: fixed output directory `target/benchmark-results` — read at
   `benchmarking/benchmark-core/src/main/java/de/cuioss/sheriff/token/validation/benchmark/LibraryMetricsExporter.java`
   (lines 45-46)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: LibraryMetricsExporter.java 45 DEFAULT_OUTPUT_DIR target/benchmark-results, used by getInstance (68)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: LibraryMetricsExporter.java 45 DEFAULT_OUTPUT_DIR target/benchmark-results, used by getInstance (68)
 - OBSERVED: cache size 60 in JMH and 20 in the load test — read at
   `benchmarking/benchmark-core/src/main/java/de/cuioss/sheriff/token/validation/benchmark/base/AbstractBenchmark.java`
   (line 62) and
   `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/src/main/resources/application.properties` (line 181)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AbstractBenchmark.java:62 sets cacheSize(60); token-sheriff-quarkus-integration-tests application.properties:202 sets access-token max-size=20
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: AbstractBenchmark.java:62 sets cacheSize(60); token-sheriff-quarkus-integration-tests application.properties:202 sets access-token max-size=20
 - OBSERVED: the RSA root cause is claimed — read at `benchmarking/doc/Analysis-03.2026-Integration.adoc` (lines 335, 355)
   and `benchmarking/doc/Analysis-03.2026-Latency-Decomposition.adoc` (line 139)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Analysis-03.2026-Integration.adoc 333-335 and 355, Latency-Decomposition.adoc 139 name CPU saturation from RSA as the cause
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Analysis-03.2026-Integration.adoc 333-335 and 355, Latency-Decomposition.adoc 139 name CPU saturation from RSA as the cause
 - HYPOTHESIS: `thread.id` is the text "id" in WRK, so all threads start at one token — confirm at a WRK run that prints the
   value (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: jwt_benchmark.lua 53 and 60 set and read thread.id; what wrk returns for it needs a run or the wrk source
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: jwt_benchmark.lua 53 and 60 set and read thread.id; what wrk returns for it needs a run or the wrk source
 - HYPOTHESIS: the probe numbers of the report (8.4 % hit rate, 69 against 237 microseconds, stable heap) — not rerun
   (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The 8.4 percent, 69 against 237 microseconds and heap probes need a benchmark run
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The 8.4 percent, 69 against 237 microseconds and heap probes need a benchmark run
 - Verify-first clause (part D): before deliverable 12, run each of the three error tokens through the benchmark validator once and record
   the event type it raises today.
 - OBSERVED: `benchmark-core` sources import none of the five libraries of deliverable 17 — searched at
   `benchmarking/benchmark-core/src` (the import lines)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Search of benchmark-core/src finds no restassured, awaitility, HdrHistogram, keycloak or de.cuioss.test reference
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Search of benchmark-core/src finds no restassured, awaitility, HdrHistogram, keycloak or de.cuioss.test reference
 - OBSERVED: the WRK module imports no `commons-io`, `jmh` or `awaitility` type — searched at
   `benchmarking/benchmark-integration-wrk/src` (the import lines)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking/benchmark-integration-wrk/pom.xml:76-105 declares commons-io, jmh-core and awaitility; a search of the module's src finds no import or reference of any of them
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking/benchmark-integration-wrk/pom.xml:76-105 declares commons-io, jmh-core and awaitility; a search of the module's src finds no import or reference of any of them
 - OBSERVED: `deleteDirectoryRecursively` is private with no caller — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/output/OutputDirectoryStructure.java` (line 139)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: OutputDirectoryStructure.java 139 private deleteDirectoryRecursively; the name occurs nowhere else under benchmarking
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: OutputDirectoryStructure.java 139 private deleteDirectoryRecursively; the name occurs nowhere else under benchmarking
 - OBSERVED: the four log records are declared and documented but not imported anywhere — searched at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/util/BenchmarkingLogMessages.java`
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkingLogMessages.java:54,61,429,590 declare the four records; by name they occur only there and in benchmarking-common/doc/LogMessages.adoc
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkingLogMessages.java:54,61,429,590 declare the four records; by name they occur only there and in benchmarking-common/doc/LogMessages.adoc
 - OBSERVED: two Javadoc blocks in a row and `Double.MIN_VALUE` for an empty list — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/report/StatisticsCalculator.java`
   (lines 87-101, 172-191)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StatisticsCalculator.java 172-190 has two Javadoc blocks before percentile; findMax returns Double.MIN_VALUE when empty (100)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: StatisticsCalculator.java 172-190 has two Javadoc blocks before percentile; findMax returns Double.MIN_VALUE when empty (100)
 - OBSERVED: `JfrSupport` is linked and used in the package text — read at
   `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/jfr/package-info.java` (lines 25, 38)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking-common/src/main/java/de/cuioss/benchmarking/common/jfr/package-info.java:25,38 still links and calls JfrSupport; no such class is in benchmarking
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: benchmarking-common/src/main/java/de/cuioss/benchmarking/common/jfr/package-info.java:25,38 still links and calls JfrSupport; no such class is in benchmarking
 - OBSERVED: the analyzer command names a package that has no such class — read at `BenchmarkingLogMessages.java` (line 270)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkingLogMessages.java 270 names validation.benchmark.jfr.JfrVarianceAnalyzer; the class is in de.cuioss.benchmarking.common.jfr
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BenchmarkingLogMessages.java 270 names validation.benchmark.jfr.JfrVarianceAnalyzer; the class is in de.cuioss.benchmarking.common.jfr
 - OBSERVED: workflow 3 of the skill runs `clean verify -Pbenchmark-jfr` and workflow 4 reads `target/benchmark-results` — read at
   `.claude/skills/run-benchmark-suite/SKILL.md` (lines 27-98)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: run-benchmark-suite SKILL.md 73 runs clean verify -Pbenchmark-jfr; line 98 reads target/benchmark-results
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: run-benchmark-suite SKILL.md 73 runs clean verify -Pbenchmark-jfr; line 98 reads target/benchmark-results
 - HYPOTHESIS: each dependency of deliverable 17 is unused at run time too — confirm/refute by the build and one benchmark smoke
   run (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs build and smoke run; by search, benchmark-core uses only InMemoryKeyMaterialHandler of the generators jar, which imports no cui-test-generator
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs build and smoke run; by search, benchmark-core uses only InMemoryKeyMaterialHandler of the generators jar, which imports no cui-test-generator
 - HYPOTHESIS: no other repository uses a member or a transitive dependency removed here — ask before removing (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: bom/pom.xml:73-77 offers benchmarking-common to consumers; whether another repository uses a removed member cannot be read here, only benchmarking modules and the BOM declare it
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: bom/pom.xml:73-77 offers benchmarking-common to consumers; whether another repository uses a removed member cannot be read here, only benchmarking modules and the BOM declare it
 - Verify-first clause (part E): run the searches of deliverable 17 again after the earlier plans of this epic have merged.
 - OBSERVED: the guard checks that each include matches a class, not that each class is included — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/CoverageIncludeTest.java`
   § `shouldFindAClassForEveryInclude` (lines 56-75)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CoverageIncludeTest.java 56-75 collects only includes that match no class; no check that a class is listed
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: CoverageIncludeTest.java 56-75 collects only includes that match no class; no check that a class is listed
 - OBSERVED: the client has its own guard in both directions — read at
   `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/RefreshPathCoverageGuardTest.java`
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshPathCoverageGuardTest.java:135-163 rejects inert entries, 165-182 missing siblings, 184-198 stale exemptions
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshPathCoverageGuardTest.java:135-163 rejects inert entries, 165-182 missing siblings, 184-198 stale exemptions
 - OBSERVED: `AGENTS.md` names five client classes and no other gate — read at `AGENTS.md` (line 200)
-  - verdict: contradicted | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes: AGENTS.md:133-134 names no client class, only 'the five refresh-path classes' and their stricter gate; lines 130-133 also name the SonarCloud and -Pcoverage gates; no session or BFF gate
+  - verdict: contradicted | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes: AGENTS.md:133-134 names no client class, only 'the five refresh-path classes' and their stricter gate; lines 130-133 also name the SonarCloud and -Pcoverage gates; no session or BFF gate
 - OBSERVED: the thirteen packages of deliverable 22 have no `package-info.java` — searched at the two `src/main/java` trees
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Source trees hold 13 packages without package-info.java: core dpop, exception, jwe, util; extension health, jwe, logging, metrics, observability, producer, runtime, servlet, validation
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Source trees hold 13 packages without package-info.java: core dpop, exception, jwe, util; extension health, jwe, logging, metrics, observability, producer, runtime, servlet, validation
 - OBSERVED: the suppression section lists sites in two groups — read at `AGENTS.md` (lines 409-416)
-  - verdict: contradicted | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: The sites are in doc/developer/openrewrite-markers.adoc:64-120, not in AGENTS.md; see the notes
+  - verdict: contradicted | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: The sites are in doc/developer/openrewrite-markers.adoc:64-120, not in AGENTS.md; see the notes
 - OBSERVED: 49 anchors of the form `[#VALIDATION-N.M]` — counted at `doc/validation/requirements.adoc`
-  - verdict: contradicted | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: doc/validation/requirements.adoc has 57 anchors of the form VALIDATION-N.M, not 49; see the notes
+  - verdict: contradicted | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: doc/validation/requirements.adoc has 57 anchors of the form VALIDATION-N.M, not 49; see the notes
 - OBSERVED: the guard accepts `[#ID` and `[[ID` — read at
   `token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/architecture/RequirementIdSources.java` § `anchorOf`
   (lines 408-411)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RequirementIdSources.java 408-411: anchorOf accepts [#ID and the double-bracket form
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RequirementIdSources.java 408-411: anchorOf accepts [#ID and the double-bracket form
 - OBSERVED: the diagram label reads `validateAccessToken(token)` — read at
   `doc/resources/diagrams/multi-issuer-resolution.svg` (line 55)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: multi-issuer-resolution.svg 55 reads validateAccessToken(token)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: multi-issuer-resolution.svg 55 reads validateAccessToken(token)
 - OBSERVED: VALIDATION-9.4 asks for fuzz testing — read at `doc/validation/requirements.adoc` (lines 518-525); no fuzz tool is
   named in any POM, source or workflow file
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: VALIDATION-9.4 at doc/validation/requirements.adoc:613-620; no fuzz tool named in any POM, Java or YAML file
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: VALIDATION-9.4 at doc/validation/requirements.adoc:613-620; no fuzz tool named in any POM, Java or YAML file
 - HYPOTHESIS: a link to a double-bracket anchor resolves in the rendered page and on GitHub — confirm by rendering one page
   before the 49 are changed (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs rendering a page and viewing it on GitHub
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs rendering a page and viewing it on GitHub
 - Verify-first clause (part F): before deliverable 21, list the classes of the three modules that no gate names, and give the operator the
   list if an exemption is more than a class without logic.
 - OBSERVED: `npm install` in both frontend POMs — read at
   `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/pom.xml` (lines 123-187) and
   `token-sheriff-quarkus-parent/e-2-e-playwright/pom.xml` (lines 68-86)
-  - verdict: contradicted | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes: token-sheriff-validation-quarkus-deployment/pom.xml:140 now runs npm ci (execution id still npm-install, changed since 150d7497); only e-2-e-playwright/pom.xml:74 still runs npm install
+  - verdict: contradicted | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes: token-sheriff-validation-quarkus-deployment/pom.xml:140 now runs npm ci (execution id still npm-install, changed since 150d7497); only e-2-e-playwright/pom.xml:74 still runs npm install
 - OBSERVED: only the integration and end-to-end workflows pass the two skip flags — searched at `.github/workflows/`
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Only e2e-tests.yml 27 and integration-tests.yml 40 pass -Dskip.installnodenpm -Dskip.npm
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Only e2e-tests.yml 27 and integration-tests.yml 40 pass -Dskip.installnodenpm -Dskip.npm
 - OBSERVED: the Dependabot docker and npm entries cover one directory each — read at `.github/dependabot.yml` (35-44, 66-74)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: dependabot.yml 35-36 docker and 66-67 npm each name one directory (docker-compose, separate, names two)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: dependabot.yml 35-36 docker and 66-67 npm each name one directory (docker-compose, separate, names two)
 - OBSERVED: the wrapper has no `distributionSha256Sum` — read at `.mvn/wrapper/maven-wrapper.properties`
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: maven-wrapper.properties has three lines (version, type, URL) and no distributionSha256Sum
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: maven-wrapper.properties has three lines (version, type, URL) and no distributionSha256Sum
 - OBSERVED: `Dockerfile.wrk` installs `wrk` without a version — read at `benchmarking/benchmark-integration-wrk/Dockerfile.wrk`
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Dockerfile.wrk 12: apk add --no-cache wrk, no version
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Dockerfile.wrk 12: apk add --no-cache wrk, no version
 - OBSERVED: the parent POM sets `-DskipTests=true` for the release plugin and `autoPublish` `true` — read at `cui-parent-pom`
   2.2.0 (lines 434, 444) in the local Maven repository
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Now cui-parent-pom 2.3.1 (via cui-quarkus-parent 2.3.1): line 446 -DskipTests=true, line 456 autoPublish true
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Now cui-parent-pom 2.3.1 (via cui-quarkus-parent 2.3.1): line 446 -DskipTests=true, line 456 autoPublish true
 - OBSERVED: no POM sets `excludeArtifacts` or `skipPublishing`, only `maven.deploy.skip` — searched at the POM files
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-quarkus-parent/e-2-e-playwright/pom.xml:18 sets maven.deploy.skip; a search of all project POMs finds no excludeArtifacts or skipPublishing
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-quarkus-parent/e-2-e-playwright/pom.xml:18 sets maven.deploy.skip; a search of all project POMs finds no excludeArtifacts or skipPublishing
 - HYPOTHESIS: a profile with the id `release` in the root POM is activated by the shared release workflow for every Maven call
   — confirm at the log of release 0.9.10 (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the release log; no project POM declares a release profile, it comes from cui-java-parent 2.3.1 line 99, and project.yml 16 names it
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the release log; no project POM declares a release profile, it comes from cui-java-parent 2.3.1 line 99, and project.yml 16 names it
 - HYPOTHESIS: `-DskipTests` comes from the parent POM and not from the shared workflow — confirm at the same log
   (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the release log or shared workflow; parent POM 2.3.1 line 446 does set -DskipTests=true for the release plugin
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the release log or shared workflow; parent POM 2.3.1 line 446 does set -DskipTests=true for the release plugin
 - HYPOTHESIS: the four modules are published with every release — confirm by the bundle build (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a release-profile bundle build; no excludeArtifacts is set in any project POM
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs a release-profile bundle build; no excludeArtifacts is set in any project POM
 - HYPOTHESIS: both `package-lock.json` files fit their `package.json`, so `npm ci` passes — confirm by the build
   (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: e-2-e-playwright/pom.xml:74 runs npm install and token-sheriff-validation-quarkus-deployment/pom.xml:140 npm ci; whether both lock files fit their package.json needs an npm ci run
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: e-2-e-playwright/pom.xml:74 runs npm install and token-sheriff-validation-quarkus-deployment/pom.xml:140 npm ci; whether both lock files fit their package.json needs an npm ci run
 - Verify-first clause (part G): before deliverable 28 read the pinned shared release workflow and one release log, and say what is left.
 - OBSERVED: the release trigger names no branch and the job has `contents: write` — read at `.github/workflows/release.yml`
   (lines 4-26)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: release.yml 4-9 pull_request closed on project.yml path and workflow_dispatch, no branches; line 17 contents write
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: release.yml 4-9 pull_request closed on project.yml path and workflow_dispatch, no branches; line 17 contents write
 - OBSERVED: `maven.yml` passes six secrets for every trigger — read at `.github/workflows/maven.yml` (lines 20-28)
-  - verdict: contradicted | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 30). Read: maven.yml 23-28 passes five secrets (SONAR_TOKEN, two OSS_SONATYPE, two GPG), for every trigger; five at 04ecda64 too
+  - verdict: contradicted | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: yes | evidence: rescoped in Re-Grounding Notes (deliverable 30). Read: maven.yml 23-28 passes five secrets (SONAR_TOKEN, two OSS_SONATYPE, two GPG), for every trigger; five at 04ecda64 too
 - OBSERVED: the auto-merge job grants `contents: write` — read at `.github/workflows/dependabot-auto-merge.yml` (lines 9-14)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: dependabot-auto-merge.yml 12-14: auto-merge job grants contents write and pull-requests write
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: dependabot-auto-merge.yml 12-14: auto-merge job grants contents write and pull-requests write
 - OBSERVED: the release skill exports three shell variables that later steps use — read at `.claude/skills/release/SKILL.md`
   (lines 57-79)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: release SKILL.md 61-77 sets PREV_VERSION, RELEASE_VERSION and NEXT_VERSION by eval; later steps (167, 191, 256) use them
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: release SKILL.md 61-77 sets PREV_VERSION, RELEASE_VERSION and NEXT_VERSION by eval; later steps (167, 191, 256) use them
 - OBSERVED: the BOM manages `benchmarking-common`; its client accepts every certificate — read at `bom/pom.xml` (lines 73-77)
   and `benchmarking/benchmarking-common/src/main/java/de/cuioss/benchmarking/common/http/HttpClientFactory.java` (60-103)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: bom/pom.xml:73-77 manages benchmarking-common; HttpClientFactory.java:64-103 builds a client whose trust manager accepts every certificate
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: bom/pom.xml:73-77 manages benchmarking-common; HttpClientFactory.java:64-103 builds a client whose trust manager accepts every certificate
 - OBSERVED: both client extension POMs say "Wired, empty skeleton (Plan 05)" — read at
   `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/pom.xml` (lines 14-17) and
   `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/pom.xml` (lines 14-16)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-client-quarkus/pom.xml:16 and token-sheriff-client-quarkus-deployment/pom.xml:15 still say Wired, empty skeleton (Plan 05)
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: token-sheriff-client-quarkus/pom.xml:16 and token-sheriff-client-quarkus-deployment/pom.xml:15 still say Wired, empty skeleton (Plan 05)
 - OBSERVED: no `SECURITY.md` in the root or one level below — searched at the repository root
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git ls-files finds no SECURITY file at any depth
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: git ls-files finds no SECURITY file at any depth
 - HYPOTHESIS: the shared auto-merge needs only `contents: read`, and an empty secret does not fail the shared build — confirm
   at the workflows of `cuioss-organization` at the pinned commit (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the cuioss-organization workflows; the pin is now 7a0807a5 (v0.54.1) in dependabot-auto-merge.yml 11 and maven.yml 22
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the cuioss-organization workflows; the pin is now 7a0807a5 (v0.54.1) in dependabot-auto-merge.yml 11 and maven.yml 22
 - HYPOTHESIS: a condition in `release.yml` does not stop someone who pushes an own workflow to a branch; only a protected
   environment does — confirm with the repository settings (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the repository settings; release.yml only changed its shared workflow pin since 04ecda64
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Needs the repository settings; release.yml only changed its shared workflow pin since 04ecda64
 - HYPOTHESIS: no other repository relies on the BOM entry of `benchmarking-common` — ask the operator (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Concerns other repositories and an operator answer
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Concerns other repositories and an operator answer
 - Verify-first clause (part H): before deliverable 30 read the pinned shared workflows, and say which part only they can change.
 
 ## Expected Surface

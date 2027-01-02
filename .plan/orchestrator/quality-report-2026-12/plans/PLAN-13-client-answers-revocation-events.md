@@ -125,27 +125,35 @@ and resolved; the pull request names every id.
 - Sonar: an open finding is fixed in a pushed commit, or DISMISSED ONLY ON THE OPERATOR'S SELECTION, recorded as
   `operator-selected: {issue-key}: {reason}` and transmitted through
   `plan-marshall:workflow-integration-sonar:sonar_rest transition`. A dismissal the run cannot transmit is a blocker.
-- `dsl-json` 2.2.0 comes with PLAN-15. It hashes the decoded form of an escaped name, but still binds by the hash alone: deliverable 1
-  stays needed. Read its note on `duplicateTopLevelMember` first, and run its tests against the version that is on `main`.
+- `dsl-json` 2.2.0 is on `main` since PLAN-15 (#1120, `16778015`). It hashes the name with its escapes resolved and still binds by that hash
+  alone, so deliverable 1 stays needed. Three things follow for it:
+  - A name written with an escape (`\u0073ub`) is read as its plain form today, with tests. Check that `hashMatch = false` keeps that.
+  - `ProviderAnswerLimits.duplicateTopLevelMember` compares the hash only, "the one function the converters select by". Once members are
+    read by name, that reason is gone: let the check compare the resolved names, and correct its Javadoc, `token-handling.adoc` (lines 66
+    to 70) and the tests on colliding names (`UserInfoClientDocumentTest`, `TokenResponseAdversarialTest`).
+  - The pushed authorization answer (`ParClient`, `parse`) has no check for repeated members, unlike the token, the error and the
+    userinfo answer. Add the same check with a test (L3-3 of `landings/PLAN-15.md`).
+- #1127 (open on 2027-01-02, outside this epic) changes `TlsRefusals`, `WiredFlowHttpsTest` and `BackChannelHostnameVerificationTest`. Start from a `main`
+  that has it, or take it in.
 
 ## Claim Labels
 
 - OBSERVED: no mapped type of the repository reads its members by name — a search for `hashMatch` at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/` found nothing
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No hashMatch in any Java file of main
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No hashMatch in any Java file of main
 - HYPOTHESIS: DSL-JSON binds a single member of a colliding name — confirm/refute with the test of deliverable 1 at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenResponse.java` (verify-at-outline)
-  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Reported by the session that built PLAN-05; not run here
+  - verdict: unverifiable | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Reported by the session that built PLAN-05; not run here
 - OBSERVED: the code flow reads no refresh token of a refused answer and calls no revocation — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java` (lines 500 to 560)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No catch and no revocation in the exchange; issuedRefreshToken() is read in RefreshFlow.java:488 only
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No catch and no revocation in the exchange; issuedRefreshToken() is read in RefreshFlow.java:488 only
 - OBSERVED: the coordinator validates without `at_hash` — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java` § `writeRecord` (line 336)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: validateRefreshedIdToken(newIdToken); IdTokenValidationBridge says the caller owes the check
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: validateRefreshedIdToken(newIdToken); IdTokenValidationBridge says the caller owes the check
 - OBSERVED: a malformed endpoint URL is chained with the message of the JDK — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` § `applyEgressControl` (line 348)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:348 chains the cause; the handler creation adds e.getMessage() at 336
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:348 chains the cause; the handler creation adds e.getMessage() at 336
 - OBSERVED: the client engine counts nothing — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` (line 266) and `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java`
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
 - OBSERVED: the collector of the validation extension registers every event type — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/metrics/JwtMetricsCollector.java` (lines 133 and 231)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Loops over EventType.values()
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Loops over EventType.values()
 - OBSERVED: the gate leaves out `TokenEndpointClient`, which decides what a failed refresh is — read at `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/boundary/RefreshPathCoverageGuardTest.java` (lines 88 to 90) and `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/TokenEndpointClient.java` (lines 311 to 330 and 574 to 597)
-  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshPathCoverageGuardTest.java:88-90 exempts it; TokenEndpointClient.java:311-330, 574-597 decide; RefreshFlow.java:485-492 sorts by the types
+  - verdict: corroborated | checked_at: 16778015 | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: RefreshPathCoverageGuardTest.java:88-90 exempts it; TokenEndpointClient.java:311-330, 574-597 decide; RefreshFlow.java:485-492 sorts by the types
 
 ## Expected Surface
 
@@ -159,6 +167,7 @@ and resolved; the pull request names every id.
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/RedeemedResponseException.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/AccessTokenConfirmation.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java`
+- OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/ProviderAnswerLimits.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/IdTokenValidationBridge.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenErrorResponse.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenResponse.java`
@@ -187,6 +196,8 @@ and resolved; the pull request names every id.
 - HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus-deployment/` (registration of the collector)
 - HYPOTHESIS: `doc/developer/test-impl-mapping.adoc` (new test classes)
 - OBSERVED: `doc/client/specification/step-up-and-logout.adoc`
+- OBSERVED: `doc/client/specification/token-handling.adoc`
+- OBSERVED: `token-sheriff-client/src/test/java/de/cuioss/sheriff/token/client/hardening/TokenResponseAdversarialTest.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/InsufficientScopeChallengeParser.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/ParsedBearerChallenge.java`
 - OBSERVED: `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/StepUpChallengeParser.java`

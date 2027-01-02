@@ -21,7 +21,7 @@ Owns `token-sheriff-session`, the BFF extension for Quarkus and the client exten
 | Plan | Status | Notes |
 |------|--------|-------|
 | PLAN-10-session-bff-client-extension | staged | Session module, BFF extension and client extension for Quarkus |
-| PLAN-16-bff-standalone-application-seams | staged | Seams a standalone BFF application lacks, and the documentation by usage; from the operator, not from a finding |
+| PLAN-16-bff-standalone-application-seams | running | Seams a standalone BFF application lacks, and the documentation by usage; from the operator, not from a finding |
 
 ## Sequencing and Surface Notes
 
