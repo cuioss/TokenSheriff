@@ -38,7 +38,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The RFC 7009 revocations a wired refresh owes, in both situations that lead to one: a detected reuse,
+ * The RFC 7009 revocations a wired refresh owes in two of the situations that lead to one: a detected reuse,
  * and a successor orphaned by a re-login that landed during the exchange ({@code CLIENT-22} /
  * {@code CLIENT-24}).
  * <p>

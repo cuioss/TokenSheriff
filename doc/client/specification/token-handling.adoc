@@ -317,10 +317,10 @@ in the same change here, in the disposition table
   a media type other than JSON, a body that is no token response); or a family refusal raised while feeding a rotation into the family,
   which carries the successor (rotation unknown after deserialization)
 | Burned presented token (rotated, or unparseable response presumed rotated): known successor revoked
-  best-effort, clear attempted. The refresh token of a response that was parsed and then refused (an
+  best-effort, clear attempted. The refresh token of a response the token endpoint client parsed and refused (an
   unsupported or missing `token_type`, a missing access token, a token not bound to the DPoP proof key)
-  is such a successor, also when it repeats the presented token; a response that was parsed and refused
-  and names no refresh token is treated as rotation unknown, and a clear is attempted. A clear leaves a
+  is such a successor, also when it repeats the presented token; a response that client refused
+  and that names no refresh token is treated as rotation unknown, and a clear is attempted. A clear leaves a
   bundle in place that it reads from the store with a refresh token other than the presented one, which
   is a grant stored while the refresh was under way; when that read fails, the removal of the entry is attempted. Redeemed
   without rotation, which only a refusal after the token endpoint client accepted the response can be:

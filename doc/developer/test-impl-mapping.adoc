@@ -351,8 +351,9 @@ reaching a joining caller as the cause of its own exception, and a store `Illega
 refusal, `CLIENT-38`), `RefreshSessionRemovedCleanupTest` (a session removed while its refresh was
 in flight returns empty even when the cleanup fails, `CLIENT-38`), `RefreshFamilyReseedTest`,
 `RefreshIdTokenValidationQuarantineTest`, `RefreshInFlightFailureTest`,
-`RefreshPostRedemptionQuarantineTest`, `RefreshRevocationTest` (the endpoint, hint and client
-authentication of every refresh-path revocation, one that fails, and no revocation endpoint, `CLIENT-22`),
+`RefreshPostRedemptionQuarantineTest`, `RefreshRevocationTest` (the revocations of a reuse and of a
+successor orphaned by a re-login: endpoint, hint and client authentication, one that fails, and no revocation
+endpoint, `CLIENT-22`),
 `RefreshBearerTest` (`refreshBearer` declining a
 sender-constrained bundle with no request sent and refreshing a bearer one, and a caller of either
 method joining the other's in-flight refresh, `SESSION-5`), `RotationResultTest` (including `grantedScopes()`),

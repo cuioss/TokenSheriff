@@ -41,8 +41,10 @@ import java.util.Optional;
  *   <li>{@link #notRotated()} — the server reused the presented token (RFC 6749 §6 permits omitting
  *       a new one); the response names no successor, so the client keeps using it.</li>
  *   <li>{@link #rotationUnknown()} — the server answered {@code 2xx} but the response could not be
- *       read or parsed, or was parsed and refused and names no refresh token, so no successor is known
- *       <em>and rotation is not computable even in principle</em>.
+ *       read or parsed, or the token endpoint client parsed and refused it and it names no refresh token,
+ *       so no successor is known <em>and rotation is not computable even in principle</em>. A response
+ *       that client accepted and a later check refused, as the validation of the access token does, is
+ *       {@link #notRotated()} when it names no refresh token.
  *       This is the fail-closed state: the presented token is treated as burned, but there is no
  *       successor to revoke.</li>
  * </ul>
@@ -112,8 +114,8 @@ public record RefreshRedemption(@Nullable String rotatedRefreshToken, boolean ro
 
     /**
      * @return the redemption state for a {@code 2xx} response that could not be read or parsed, or that
-     *         was parsed and refused and names no refresh token, where the server's rotation decision is
-     *         unrecoverable and the presented token must be presumed burned
+     *         the token endpoint client parsed and refused and that names no refresh token, where the
+     *         server's rotation decision is unrecoverable and the presented token must be presumed burned
      */
     public static RefreshRedemption rotationUnknown() {
         return new RefreshRedemption(null, false);

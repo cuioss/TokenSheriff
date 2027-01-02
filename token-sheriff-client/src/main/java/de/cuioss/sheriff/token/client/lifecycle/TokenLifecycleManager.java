@@ -103,9 +103,9 @@ import java.util.concurrent.locks.ReentrantLock;
  *       presented token was burned; when it was, the session is quarantined: revoking the known successor
  *       is attempted best-effort (only when the provider advertises a revocation endpoint) and a clear
  *       is attempted. When it was not (the server redeemed without rotating), nothing is revoked or
- *       cleared. A success response that could not be read, or that was parsed and refused
- *       and names no refresh token, leaves rotation not computable at all; it is presumed rotated and a clear is
- *       attempted, without inventing a successor to revoke.</li>
+ *       cleared. A success response that could not be read, or that the token endpoint client parsed and
+ *       refused and that names no refresh token, leaves rotation not computable at all; it is presumed
+ *       rotated and a clear is attempted, without inventing a successor to revoke.</li>
  *   <li>{@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED} — the server declared the
  *       presented refresh token invalid (RFC 6749 §5.2 {@code invalid_grant}) without redeeming it.
  *       A clear is attempted, but no revocation is attempted: there is no successor, and the
@@ -727,8 +727,8 @@ public class TokenLifecycleManager {
      * {@link RefreshFlow} by the caller, which must then hand a rotated refresh token back through
      * {@link #applyRefresh} together with an access token the session is to hold.
      * Every revocation is best-effort and is attempted only when the provider advertises a revocation
-     * endpoint. A refused token response that names no refresh token has no known successor, so its quarantine
-     * revokes nothing.
+     * endpoint. A token response that could not be read, or that the token endpoint client refused and that
+     * names no refresh token, has no known successor, so its quarantine revokes nothing.
      * What the paths that revoke or clear share is the disposition: the revocations are attempted, then a
      * clear is attempted through the single fail-closed clear. That clear
      * spares a stored bundle whose refresh token is none of this exchange's own, with no recency check:
