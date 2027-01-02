@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-06",
+  "slug": "validation-keys-dpop-jwe",
+  "workstream": "WS-01",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "validation-keys-dpop-jwe",
+  "pr": "1122",
+  "landing": "landings/PLAN-06.md",
+  "seq": 6
+}
