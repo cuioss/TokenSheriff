@@ -245,6 +245,12 @@ exit code of a build call is no result, `status` or `job_status` with the log is
      share, and a rerun alone rarely helps. Look first for a new build of a `SNAPSHOT` dependency from outside this
      repository, and compare its time with the first failed run. A local gate that was green shortly before proves nothing here,
      because it can have run with the build before: run the tests of the failing module again.
+   - The runner image is shared too: a new one can change the order of the test classes, and a class that then runs
+     first meets a cold service. Before you look for the cause in the code, compare failed and passed runs by the
+     `Version:` of the runner image, at the start of the job log, and by the order of the test classes in it.
+   - The artifact of the integration tests holds no log of Keycloak or the application, although the workflow names
+     them: the shared action does not expand the `*` in `report-logs` and only warns "Log file not found, skipping".
+     Reproduce the failure locally and read the log there, or have the test name the answer it got.
    - A broken `main` stops every session, so several may repair it at once. Before you write a fix, look through the
      open pull requests and ask the running sessions (`ListAgents`, `SendMessage`) whether one of them has it, and say
      that you take it when none does. Look again before each further step, since another session may have merged the
