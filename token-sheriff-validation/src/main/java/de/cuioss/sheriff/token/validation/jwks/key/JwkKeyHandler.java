@@ -79,8 +79,12 @@ public final class JwkKeyHandler {
     private static final String EC_KEY_TYPE = "EC";
     private static final String OKP_KEY_TYPE = "OKP";
     private static final String EDDSA_ALGORITHM = "EdDSA";
-    private static final Set<String> SUPPORTED_EC_CURVES = Set.of("P-256", "P-384", "P-521");
-    private static final Set<String> SUPPORTED_OKP_CURVES = Set.of("Ed25519", "Ed448");
+    private static final String CURVE_P_256 = "P-256";
+    private static final String CURVE_P_384 = "P-384";
+    private static final String CURVE_P_521 = "P-521";
+    private static final String CURVE_ED25519 = "Ed25519";
+    private static final Set<String> SUPPORTED_EC_CURVES = Set.of(CURVE_P_256, CURVE_P_384, CURVE_P_521);
+    private static final Set<String> SUPPORTED_OKP_CURVES = Set.of(CURVE_ED25519, "Ed448");
 
     /** Octets of an Ed25519 public key (RFC 8032 section 5.1.5). */
     private static final int ED25519_KEY_LENGTH = 32;
@@ -244,7 +248,7 @@ public final class JwkKeyHandler {
         byte[] rawBytes = jwk.getXCoordinateAsBytes()
                 .orElseThrow(() -> new InvalidKeySpecException(MESSAGE.formatted("x")));
 
-        int expectedLength = "Ed25519".equals(curve) ? ED25519_KEY_LENGTH : ED448_KEY_LENGTH;
+        int expectedLength = CURVE_ED25519.equals(curve) ? ED25519_KEY_LENGTH : ED448_KEY_LENGTH;
         if (rawBytes.length != expectedLength) {
             throw new InvalidKeySpecException("OKP 'x' has %s bytes; curve %s requires %s".formatted(
                     rawBytes.length, curve, expectedLength));
@@ -310,9 +314,9 @@ public final class JwkKeyHandler {
     private static ECParameterSpec getEcParameterSpec(String curve) throws InvalidKeySpecException {
         // Map JWK curve name to standard JDK curve name
         String jdkCurveName = switch (curve) {
-            case "P-256" -> "secp256r1";
-            case "P-384" -> "secp384r1";
-            case "P-521" -> "secp521r1";
+            case CURVE_P_256 -> "secp256r1";
+            case CURVE_P_384 -> "secp384r1";
+            case CURVE_P_521 -> "secp521r1";
             default -> null;
         };
 
@@ -419,9 +423,9 @@ public final class JwkKeyHandler {
      */
     public static String determineEcAlgorithm(String curve) {
         return switch (curve) {
-            case "P-256" -> "ES256";
-            case "P-384" -> "ES384";
-            case "P-521" -> "ES512";
+            case CURVE_P_256 -> "ES256";
+            case CURVE_P_384 -> "ES384";
+            case CURVE_P_521 -> "ES512";
             default -> throw new IllegalArgumentException("Unsupported EC curve: " + curve);
         };
     }
