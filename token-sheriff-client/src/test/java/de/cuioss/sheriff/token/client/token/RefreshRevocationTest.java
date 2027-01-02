@@ -42,10 +42,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * and a successor orphaned by a re-login that landed during the exchange ({@code CLIENT-22} /
  * {@code CLIENT-24}).
  * <p>
- * Each situation is run three ways. With a revocation endpoint, every argument of every call is compared:
- * a wrong hint, endpoint or client authentication is invisible to a test that looks at the token only. With
- * a revocation that fails, and with provider metadata that names no revocation endpoint, which is optional,
- * the outcome for the caller and the session must stay the same.
+ * Each situation is run with a revocation endpoint, where every argument of every call is compared: a wrong
+ * hint, endpoint or client authentication is invisible to a test that looks at the token only. It is also run
+ * with provider metadata that names no revocation endpoint, which is optional; the outcome for the caller and
+ * the session must stay the same. So it must when the revocation fails, which is tested here for the orphaned
+ * successor and in {@link RefreshAdversarialTest#shouldFailClosedWhenRevocationThrows} for the reuse.
  */
 @EnableTestLogger
 @EnableGeneratorController
