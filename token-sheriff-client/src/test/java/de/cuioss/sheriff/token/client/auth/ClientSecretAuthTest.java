@@ -143,7 +143,7 @@ class ClientSecretAuthTest {
         String body = request.getBody() == null ? "" : request.getBody().utf8();
         assertAll("wire request",
                 () -> assertEquals("Basic " + Base64.getEncoder().encodeToString(
-                                (clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8)), authorization,
+                        (clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8)), authorization,
                         "the header that reaches the server carries the configured id and secret"),
                 () -> assertFalse(request.getTarget().contains(clientSecret),
                         "secret must never appear in the request URL"),

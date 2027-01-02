@@ -58,7 +58,7 @@ public final class TlsRefusals {
     public static String causeChain(Throwable throwable) {
         StringBuilder builder = new StringBuilder();
         for (Throwable current = throwable; current != null;
-                current = current.getCause() == current ? null : current.getCause()) {
+             current = current.getCause() == current ? null : current.getCause()) {
             if (current.getMessage() != null) {
                 builder.append(current.getMessage()).append(" | ");
             }
