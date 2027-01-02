@@ -35,6 +35,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -49,8 +52,8 @@ public class NoRestStackApplication implements QuarkusApplication {
     /** The key the signed token is configured under. */
     public static final String TOKEN = "test.token";
 
-    /** Starts every line this application writes for the test. */
-    public static final String OUTCOME = "outcome: ";
+    /** The file in the working directory this application writes its outcomes to, one line each. */
+    public static final Path OUTCOMES = Path.of("outcomes.txt");
 
     private static final String GUARDED_PATH = "/guarded";
     private static final String PLAIN_PATH = "/plain";
@@ -105,9 +108,9 @@ public class NoRestStackApplication implements QuarkusApplication {
         }
     }
 
-    @SuppressWarnings("java:S106") // the standard output is what the test reads
-    private static void report(String outcome) {
-        System.out.println(OUTCOME + outcome);
+    private static void report(String outcome) throws IOException {
+        Files.writeString(OUTCOMES, outcome + System.lineSeparator(), StandardOpenOption.CREATE,
+                StandardOpenOption.APPEND);
     }
 
     /** A bean the interceptor of the extension protects. */

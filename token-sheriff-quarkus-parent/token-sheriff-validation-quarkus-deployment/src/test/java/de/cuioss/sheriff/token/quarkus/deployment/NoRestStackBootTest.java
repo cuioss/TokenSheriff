@@ -46,6 +46,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -53,13 +54,10 @@ import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Builds and starts an application whose only dependency is the runtime artifact of this extension.
@@ -73,7 +71,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NoRestStackBootTest {
 
     private static final String ISSUER = "https://test-auth.example.com";
-    private static final long START_LIMIT_SECONDS = 90;
+    private static final Duration START_LIMIT = Duration.ofSeconds(90);
 
     @TempDir
     static Path directory;
@@ -81,6 +79,7 @@ class NoRestStackBootTest {
     private static Set<String> dependencies;
     private static int exitCode;
     private static String output;
+    private static List<String> outcomes;
 
     @BeforeAll
     static void buildAndStart() throws Exception {
@@ -100,13 +99,15 @@ class NoRestStackBootTest {
         Process process = start.start();
         boolean ended;
         try {
-            ended = process.waitFor(START_LIMIT_SECONDS, TimeUnit.SECONDS);
+            ended = process.waitFor(START_LIMIT);
         } finally {
             process.destroyForcibly().waitFor();
         }
         output = Files.readString(log);
         assertTrue(ended, () -> "the application must end by itself, but wrote: " + output);
         exitCode = process.exitValue();
+        Path written = directory.resolve(NoRestStackApplication.OUTCOMES);
+        outcomes = Files.exists(written) ? Files.readAllLines(written) : List.of();
     }
 
     @Test
@@ -128,26 +129,26 @@ class NoRestStackBootTest {
     void shouldValidateToken() {
         assertAll(
                 () -> assertEquals(0, exitCode, () -> "the application must end regularly, but wrote: " + output),
-                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "validated alice"), output),
-                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "health 200"), output));
+                () -> assertTrue(outcomes.contains("validated alice"), outcomes::toString),
+                () -> assertTrue(outcomes.contains("health 200"), outcomes::toString));
     }
 
     @Test
     @DisplayName("Should run a @BearerAuth method for a valid token only")
     void shouldProtectBearerAuthMethod() {
         assertAll(
-                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "without token: 500, runs: 0"), output),
-                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "with altered token: 500, runs: 0"),
-                        output),
+                () -> assertTrue(outcomes.contains("without token: 500, runs: 0"), outcomes::toString),
+                () -> assertTrue(outcomes.contains("with altered token: 500, runs: 0"),
+                        outcomes::toString),
                 () -> assertTrue(output.contains("jakarta.ws.rs.ext.RuntimeDelegate"),
                         () -> "the refusal must fail for the missing JAX-RS implementation, but wrote: " + output),
-                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "with token: 200, runs: 1"), output));
+                () -> assertTrue(outcomes.contains("with token: 200, runs: 1"), outcomes::toString));
     }
 
     @Test
     @DisplayName("Should refuse a @BearerAuth method where the request was not handed to CDI")
     void shouldRefuseWithoutRequestContext() {
-        assertTrue(output.contains(NoRestStackApplication.OUTCOME + "with token on a plain route: 500, runs: 1"), output);
+        assertTrue(outcomes.contains("with token on a plain route: 500, runs: 1"), outcomes::toString);
     }
 
     /** The class and resource directory of the application, as a build of the consumer leaves it. */
@@ -202,15 +203,15 @@ class NoRestStackBootTest {
 
     private static Path build(Path classes, ApplicationModel model) throws Exception {
         try (CuratedApplication application = QuarkusBootstrap.builder()
-                .setApplicationRoot(classes)
-                .setProjectRoot(directory)
-                .setTargetDirectory(Files.createDirectories(directory.resolve("target")))
-                .setBaseName("no-rest-stack")
-                .setMode(QuarkusBootstrap.Mode.PROD)
-                .setIsolateDeployment(true)
-                .setExistingModel(model)
-                .setBaseClassLoader(new ConsumerClassLoader(model))
-                .build().bootstrap()) {
+                     .setApplicationRoot(classes)
+                     .setProjectRoot(directory)
+                     .setTargetDirectory(Files.createDirectories(directory.resolve("target")))
+                     .setBaseName("no-rest-stack")
+                     .setMode(QuarkusBootstrap.Mode.PROD)
+                     .setIsolateDeployment(true)
+                     .setExistingModel(model)
+                     .setBaseClassLoader(new ConsumerClassLoader(model))
+                     .build().bootstrap()) {
             return application.createAugmentor().createProductionApplication().getJar().getPath();
         }
     }
