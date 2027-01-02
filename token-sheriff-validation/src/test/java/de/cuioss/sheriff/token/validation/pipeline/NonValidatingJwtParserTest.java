@@ -57,9 +57,9 @@ class NonValidatingJwtParserTest {
     private static final String SAMPLE_PAYLOAD = "{\"sub\":\"1234567890\",\"name\":\"John Doe\",\"iss\":\"https://example.com\",\"exp\":1735689600}";
     private static final String SAMPLE_SIGNATURE = "signature";
     // Encoded validation parts
-    private static final String ENCODED_HEADER = Base64.getUrlEncoder().encodeToString(SAMPLE_HEADER.getBytes(StandardCharsets.UTF_8));
-    private static final String ENCODED_PAYLOAD = Base64.getUrlEncoder().encodeToString(SAMPLE_PAYLOAD.getBytes(StandardCharsets.UTF_8));
-    private static final String ENCODED_SIGNATURE = Base64.getUrlEncoder().encodeToString(SAMPLE_SIGNATURE.getBytes(StandardCharsets.UTF_8));
+    private static final String ENCODED_HEADER = Base64.getUrlEncoder().withoutPadding().encodeToString(SAMPLE_HEADER.getBytes(StandardCharsets.UTF_8));
+    private static final String ENCODED_PAYLOAD = Base64.getUrlEncoder().withoutPadding().encodeToString(SAMPLE_PAYLOAD.getBytes(StandardCharsets.UTF_8));
+    private static final String ENCODED_SIGNATURE = Base64.getUrlEncoder().withoutPadding().encodeToString(SAMPLE_SIGNATURE.getBytes(StandardCharsets.UTF_8));
     // Complete validation
     private static final String VALID_TOKEN = ENCODED_HEADER + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
     private NonValidatingJwtParser parser;
@@ -243,7 +243,7 @@ class NonValidatingJwtParserTest {
         @Test
         @DisplayName("Should handle invalid JSON")
         void shouldHandleInvalidJson() {
-            String invalidHeader = Base64.getUrlEncoder().encodeToString("not json".getBytes(StandardCharsets.UTF_8));
+            String invalidHeader = Base64.getUrlEncoder().withoutPadding().encodeToString("not json".getBytes(StandardCharsets.UTF_8));
             String invalidToken = invalidHeader + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             // When decoding a token with invalid JSON, it should throw a TokenValidationException
@@ -313,7 +313,7 @@ class NonValidatingJwtParserTest {
         @DisplayName("Should handle missing issuer")
         void shouldHandleMissingIssuer() {
             String payloadWithoutIssuer = "{\"sub\":\"1234567890\",\"name\":\"John Doe\",\"exp\":1735689600}";
-            String encodedPayloadWithoutIssuer = Base64.getUrlEncoder().encodeToString(payloadWithoutIssuer.getBytes(StandardCharsets.UTF_8));
+            String encodedPayloadWithoutIssuer = Base64.getUrlEncoder().withoutPadding().encodeToString(payloadWithoutIssuer.getBytes(StandardCharsets.UTF_8));
             String tokenWithoutIssuer = ENCODED_HEADER + "." + encodedPayloadWithoutIssuer + "." + ENCODED_SIGNATURE;
 
             // When decoding a token without issuer, it should not throw an exception
@@ -328,7 +328,7 @@ class NonValidatingJwtParserTest {
         @DisplayName("Should handle missing kid")
         void shouldHandleMissingKid() {
             String headerWithoutKid = "{\"alg\":\"RS256\",\"typ\":\"JWT\"}";
-            String encodedHeaderWithoutKid = Base64.getUrlEncoder().encodeToString(headerWithoutKid.getBytes(StandardCharsets.UTF_8));
+            String encodedHeaderWithoutKid = Base64.getUrlEncoder().withoutPadding().encodeToString(headerWithoutKid.getBytes(StandardCharsets.UTF_8));
             String tokenWithoutKid = encodedHeaderWithoutKid + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             // When decoding a token without kid, it should not throw an exception
@@ -356,7 +356,7 @@ class NonValidatingJwtParserTest {
 
             byte[] decodedBytes = largeJson.getBytes(StandardCharsets.UTF_8);
 
-            String encodedLargeHeader = Base64.getUrlEncoder().encodeToString(decodedBytes);
+            String encodedLargeHeader = Base64.getUrlEncoder().withoutPadding().encodeToString(decodedBytes);
             String tokenWithLargeHeader = encodedLargeHeader + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             // Create a parser with a security event counter we can check and a custom config with a small max payload size
@@ -567,15 +567,16 @@ class NonValidatingJwtParserTest {
     class BoundsRejectionAccounting {
 
         private static final ParserConfig SMALL_BOUNDS = ParserConfig.builder()
-                .maxPayloadSize(1024)
+                .maxPayloadSize(5000)
                 .maxTokenSize(100000)
                 .maxNestingDepth(5)
                 .maxArraySize(10)
                 .build();
 
         static Stream<Arguments> boundsRejections() {
-            String oversizedHeader = "{\"alg\":\"RS256\",\"data\":\"" + "a".repeat(2000) + "\"}";
+            String oversizedHeader = "{\"alg\":\"RS256\",\"data\":\"" + "a".repeat(6000) + "\"}";
             String deepHeader = "{\"alg\":\"RS256\",\"n\":{\"n\":{\"n\":{\"n\":{\"n\":{}}}}}}";
+            String hidden = "{\"alg\":\"RS256\",\"zz\":1\",\"epk\":{\"kty\":\"EC\",\"%s\":%s";
             StringBuilder arrayHeader = new StringBuilder("{\"alg\":\"RS256\",\"a\":[0");
             for (int i = 1; i < 20; i++) {
                 arrayHeader.append(',').append(i);
@@ -588,6 +589,13 @@ class NonValidatingJwtParserTest {
                     Arguments.of("nesting depth exceeded", jws(deepHeader),
                             EventType.JSON_STRUCTURE_BOUNDS_EXCEEDED,
                             JWTValidationLogMessages.WARN.JSON_STRUCTURE_BOUNDS_EXCEEDED),
+                    Arguments.of("nesting hidden behind a stray quote", jws(hidden.formatted("d", "[".repeat(4000))),
+                            EventType.FAILED_TO_DECODE_JWT,
+                            JWTValidationLogMessages.WARN.FAILED_TO_DECODE_JWT),
+                    Arguments.of("nesting of an unknown member hidden behind a stray quote",
+                            jws(hidden.formatted("zz", "[".repeat(4000))),
+                            EventType.FAILED_TO_DECODE_JWT,
+                            JWTValidationLogMessages.WARN.FAILED_TO_DECODE_JWT),
                     Arguments.of("array size exceeded", jws(arrayHeader.toString()),
                             EventType.JSON_STRUCTURE_BOUNDS_EXCEEDED,
                             JWTValidationLogMessages.WARN.JSON_STRUCTURE_BOUNDS_EXCEEDED));
@@ -884,7 +892,7 @@ class NonValidatingJwtParserTest {
             // Close all the nested objects
             nestedJson.append("}".repeat(20));
 
-            String encodedNestedJson = Base64.getUrlEncoder().encodeToString(nestedJson.toString().getBytes(StandardCharsets.UTF_8));
+            String encodedNestedJson = Base64.getUrlEncoder().withoutPadding().encodeToString(nestedJson.toString().getBytes(StandardCharsets.UTF_8));
             String tokenWithDeepJson = encodedNestedJson + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             // When decoding a token with JSON exceeding max depth, it should throw a TokenValidationException
@@ -908,7 +916,7 @@ class NonValidatingJwtParserTest {
             }
             largeArrayJson.append("]}");
 
-            String encodedLargeArrayJson = Base64.getUrlEncoder().encodeToString(largeArrayJson.toString().getBytes(StandardCharsets.UTF_8));
+            String encodedLargeArrayJson = Base64.getUrlEncoder().withoutPadding().encodeToString(largeArrayJson.toString().getBytes(StandardCharsets.UTF_8));
             String tokenWithLargeArray = encodedLargeArrayJson + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             // When decoding a token with large JSON array within limits, it should not throw an exception
@@ -927,7 +935,7 @@ class NonValidatingJwtParserTest {
             // Create a JSON with a large string and required alg field
             String largeStringJson = "{\"alg\":\"RS256\",\"largeString\":\"" + "a".repeat(ParserConfig.DEFAULT_MAX_STRING_LENGTH - 100) + "\"}";
 
-            String encodedLargeStringJson = Base64.getUrlEncoder().encodeToString(largeStringJson.getBytes(StandardCharsets.UTF_8));
+            String encodedLargeStringJson = Base64.getUrlEncoder().withoutPadding().encodeToString(largeStringJson.getBytes(StandardCharsets.UTF_8));
             String tokenWithLargeString = encodedLargeStringJson + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             // When decoding a token with large JSON string within limits, it should not throw an exception
@@ -960,7 +968,7 @@ class NonValidatingJwtParserTest {
 
             String overLimitKid = "a".repeat(ParserConfig.DEFAULT_MAX_STRING_LENGTH + 1);
             String overLimitJson = "{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"" + overLimitKid + "\"}";
-            String encodedOverLimit = Base64.getUrlEncoder().encodeToString(overLimitJson.getBytes(StandardCharsets.UTF_8));
+            String encodedOverLimit = Base64.getUrlEncoder().withoutPadding().encodeToString(overLimitJson.getBytes(StandardCharsets.UTF_8));
             String tokenWithOverLimitString = encodedOverLimit + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             TokenValidationException exception = assertThrows(TokenValidationException.class,
@@ -984,7 +992,7 @@ class NonValidatingJwtParserTest {
 
             // Five levels of object nesting — two past the configured max of 3.
             String deepJson = "{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":1}}}}}";
-            String encodedDeep = Base64.getUrlEncoder().encodeToString(deepJson.getBytes(StandardCharsets.UTF_8));
+            String encodedDeep = Base64.getUrlEncoder().withoutPadding().encodeToString(deepJson.getBytes(StandardCharsets.UTF_8));
             String tokenWithDeepHeader = encodedDeep + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             TokenValidationException exception = assertThrows(TokenValidationException.class,
@@ -1008,7 +1016,7 @@ class NonValidatingJwtParserTest {
 
             // A ten-element array — twice the configured max of 5.
             String arrayJson = "{\"arr\":[1,2,3,4,5,6,7,8,9,10]}";
-            String encodedArray = Base64.getUrlEncoder().encodeToString(arrayJson.getBytes(StandardCharsets.UTF_8));
+            String encodedArray = Base64.getUrlEncoder().withoutPadding().encodeToString(arrayJson.getBytes(StandardCharsets.UTF_8));
             String tokenWithLargeArrayHeader = encodedArray + "." + ENCODED_PAYLOAD + "." + ENCODED_SIGNATURE;
 
             TokenValidationException exception = assertThrows(TokenValidationException.class,

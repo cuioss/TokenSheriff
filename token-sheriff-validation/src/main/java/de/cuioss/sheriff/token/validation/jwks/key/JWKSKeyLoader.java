@@ -396,19 +396,16 @@ public class JWKSKeyLoader implements JwksLoader {
     }
 
     /**
-     * Parses and processes JWKS object into KeyInfo objects.
-     * This method provides optimal performance by avoiding JSON parsing.
+     * Processes a JWKS object into KeyInfo objects. It avoids JSON parsing and applies the same
+     * limits to the key set as the text path.
      *
      * @param jwks the JWKS content as Jwks object
      */
     private void parseAndProcessKeys(Jwks jwks) {
-        // Process JWKS directly
+        JwksParser parser = new JwksParser(this.parserConfig, this.securityEventCounter);
         KeyProcessor processor = new KeyProcessor(this.securityEventCounter, this.jwkAlgorithmPreferences);
 
-        // Use JWKS keys directly (no parsing needed)
-        List<JwkKey> jwkObjects = jwks.keys();
-
-        processKeys(jwkObjects, processor);
+        processKeys(parser.parse(jwks), processor);
     }
 
     /**

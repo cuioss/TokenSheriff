@@ -165,7 +165,7 @@ xref:../../../../../../doc/adr/0032-An_unknown-kid_refresh_installs_a_key_set_th
 |`dpop.required` |boolean |`false` |Require DPoP for all tokens
 |`dpop.proof-max-age-seconds` |long |`300` |Max age for DPoP proof `iat`
 |`dpop.nonce-cache-size` |int |`10000` |Soft cap on the JTI replay cache. Not a hard maximum: a JTI still inside its TTL window is never evicted, so the cache can exceed the cap by at most the JTIs arriving within one TTL window
-|`dpop.nonce-cache-ttl-seconds` |long |`360` |JTI cache entry TTL. The effective TTL is never below `proof-max-age-seconds + 60` (the replay-window floor); a smaller value is raised to that floor
+|`dpop.nonce-cache-ttl-seconds` |long |`360` |JTI cache entry TTL. An entry is kept at least for `proof-max-age-seconds` plus the clock skew of the issuer; a smaller value is raised to that time. The cache is held in memory by one node: a proof still inside `proof-max-age-seconds` can be used a second time at another node, and at this node after a restart
 |===
 
 NOTE: All `dpop.*` sub-properties require `dpop.enabled=true`. Configuring any of them
@@ -248,7 +248,7 @@ belongs to this Resource Server.
 |`sheriff.token.jwe.decryption-key-path` |String |— |Path to a PKCS#8 PEM file with the decryption private key
 |`sheriff.token.jwe.decryption-key-id` |String |— |Key ID (`kid`) associated with the PEM key
 |`sheriff.token.jwe.decryption-keys.<kid>.path` |String |— |Path to the PEM key for the given `kid` (multi-key, rotation); `.path` is required for every `<kid>` entry
-|`sheriff.token.jwe.default-key-id` |String |— |Default key ID when multiple `decryption-keys.<kid>.path` keys are configured; must name one of the loaded `<kid>` entries
+|`sheriff.token.jwe.default-key-id` |String |— |Default key ID when multiple `decryption-keys.<kid>.path` keys are configured; must name one of the loaded `<kid>` entries. Without it the default is the first key the configuration reports, an order that is not guaranteed: set it whenever more than one key is configured
 |`sheriff.token.jwe.keystore-path` |String |— |Keystore-based key configuration (alternative to PEM). Together with `decryption-key-path` or a `decryption-keys.<kid>.path` it fails the start, as `decryption-key-path` does together with a `decryption-keys.<kid>.path`
 |`sheriff.token.jwe.keystore-password` |String |— |Keystore password
 |`sheriff.token.jwe.key-alias` |String |— |Keystore key alias
@@ -263,7 +263,8 @@ issuer is enabled, a partial JWE configuration fails at application startup inst
 ignored: a JWE property set without the key source it belongs to (for example `keystore-password`
 without `keystore-path`, or `key-management-algorithms` without any key), a `decryption-keys.<kid>`
 entry without `.path`, or a `default-key-id` that names a key that was not loaded. Without an enabled
-issuer the JWE properties are not validated at startup. Multi-key `decryption-keys.<kid>.*` entries are
+issuer the JWE properties are not validated at startup. A decryption key that is too weak fails the start as
+well: an RSA key below 2048 bits, or an EC key on another curve than P-256, P-384 or P-521. Multi-key `decryption-keys.<kid>.*` entries are
 discovered from dotted property names only, not from environment-variable-only configuration.
 
 == Health Checks

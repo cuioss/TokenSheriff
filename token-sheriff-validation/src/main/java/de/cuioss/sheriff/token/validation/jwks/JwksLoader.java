@@ -96,6 +96,20 @@ public interface JwksLoader extends LoadingStatusProvider, JwksLoadState {
     Optional<KeyInfo> getKeyInfo(String kid);
 
     /**
+     * Retrieves a key by its ID from the keys that are loaded already, and never starts a fetch.
+     * <p>
+     * The access-token pipeline asks this on every cache hit, whether the key that signed the cached token
+     * is still active or within its grace period. The default asks {@link #getKeyInfo(String)}; a loader
+     * whose {@link #getKeyInfo(String)} can start a fetch on a miss overrides it.
+     *
+     * @param kid the key ID
+     * @return an Optional containing the key info if found, empty otherwise
+     */
+    default Optional<KeyInfo> getLoadedKeyInfo(String kid) {
+        return getKeyInfo(kid);
+    }
+
+    /**
      * Returns the key ids of the currently active key set.
      * <p>
      * The result is an immutable snapshot taken at the moment of the call: later key loads or

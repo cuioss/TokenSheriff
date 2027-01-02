@@ -17,6 +17,7 @@ package de.cuioss.sheriff.token.validation.cache;
 
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -65,6 +66,12 @@ public final class CachedToken {
      * This is the result of successful JWT validation and parsing.
      */
     private final AccessTokenContent content;
+
+    /**
+     * The key that verified the signature of this token. A cache hit is accepted only while the loader of
+     * the issuer still holds it.
+     */
+    private final KeyInfo signingKey;
 
     /**
      * The expiration time of the token.

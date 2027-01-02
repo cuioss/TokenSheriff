@@ -4,7 +4,7 @@
      role="img" aria-labelledby="title desc"
      font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', sans-serif">
   <title id="title">JWE decryption — library vs Quarkus-runtime responsibilities</title>
-  <desc  id="desc">The token-sheriff-validation library owns the crypto surface — JweDecryptionConfig, JweDecryptor and the JWE detection in NonValidatingJwtParser — and knows nothing of file paths, keystores, JWKS endpoints or rotation. The token-sheriff-validation-quarkus runtime owns key loading, the encryption-key JWKS endpoint and key rotation, and passes the loaded keys down to the library.</desc>
+  <desc  id="desc">The token-sheriff-validation library owns the crypto surface — JweDecryptionConfig, JweDecryptor and the JWE detection in NonValidatingJwtParser — and knows nothing of file paths, keystores, JWKS endpoints or rotation. The token-sheriff-validation-quarkus runtime loads the keys at the start and passes them down to the library. It neither publishes the public key nor replaces a key while it runs: the application publishes the key, and a new key needs a restart.</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
@@ -52,20 +52,17 @@
   <text x="510" y="102" class="name">DecryptionKeyLoader</text>
   <text x="510" y="121" class="detail">PEM / KeyStore / P12 · clear pw · validate</text>
 
-  <text x="510" y="158" class="name">JWKS Endpoint (enc)</text>
-  <text x="510" y="177" class="detail">publish RS public key · use: "enc"</text>
-
-  <text x="510" y="214" class="name">Key Rotation Manager</text>
-  <text x="510" y="233" class="detail">grace period · rebuild config on change</text>
+  <text x="510" y="158" class="name">JweDecryptionConfigResolver</text>
+  <text x="510" y="177" class="detail">properties → config · fail fast at the start</text>
 
   <line class="sep" x1="510" y1="268" x2="850" y2="268"/>
-  <text x="510" y="296" class="neg">Handles</text>
-  <text x="510" y="318" class="detail">key loading · config · JWKS enc · rotation · pw</text>
+  <text x="510" y="296" class="neg">Left to the application</text>
+  <text x="510" y="318" class="detail">publish the public key (use: "enc") · restart for a new key</text>
 
   <!-- arrow: runtime passes keys to library -->
   <line class="arrow" x1="488" y1="200" x2="412" y2="200" marker-end="url(#arrow)"/>
   <text x="450" y="192" class="arrow-lbl">passes keys</text>
 
   <!-- caption -->
-  <text x="450" y="398" class="caption">The library moves and clears bytes; the runtime finds and rotates the keys.</text>
+  <text x="450" y="398" class="caption">The library decrypts; the runtime loads the keys at the start; the application publishes them.</text>
 </svg>

@@ -21,6 +21,7 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.metrics.MeasurementType;
 import de.cuioss.sheriff.token.validation.metrics.MetricsTicker;
 import de.cuioss.sheriff.token.validation.metrics.MetricsTickerFactory;
@@ -36,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 /**
  * Thread-safe cache for validated access tokens using optimistic caching strategy.
@@ -60,11 +62,10 @@ import java.util.concurrent.TimeUnit;
  * Each entry carries the time policy of the issuer that validated it — that issuer's own
  * clock skew tolerance and maximum token age, taken from the per-issuer
  * {@link ValidationContext} passed to {@link #put}. Every cache hit re-applies that issuer's
- * expiry and maximum token age, and the validation pipeline re-checks the status of the
- * issuer's JWKS loader and then runs the DPoP proof and custom validation rules. A hit does not
- * verify the signature again, however: a token whose signing key has left the loader's key sets
- * can stay accepted from the cache, while an uncached validation of the same token rejects it,
- * for as long as those other checks pass. The hit ends when the token expires, when it reaches
+ * expiry and maximum token age. A hit does not verify the signature again. Instead the validation
+ * pipeline checks that the issuer is served and that the key which signed the token is still
+ * active or within its grace period; an entry that fails this check is removed. Then it runs the
+ * DPoP proof and the custom validation rules. The hit ends when the token expires, when it reaches
  * its issuer's maximum token age (the entry is then removed and the hit is rejected), or when it
  * is evicted. A DPoP proof or custom validation rule that rejects a hit refuses only that request
  * and leaves the entry cached.
@@ -181,19 +182,25 @@ public class AccessTokenCache {
      *   <li>If older than the issuer's maximum token age (plus clock skew), the entry is
      *   removed and a {@link SecurityEventCounter.EventType#TOKEN_AGE_EXCEEDED} exception
      *   is thrown.</li>
+     *   <li>An entry that {@code signingKeyCheck} does not accept is removed. The lookup is a miss when the
+     *       check answers {@code false}, and passes on the exception when the check refuses the token.</li>
      *   <li>Otherwise the cached token is returned and the cache hit counter is incremented.</li>
      * </ul>
      *
      * @param tokenString the raw JWT token string to look up
      * @param performanceMonitor the monitor for recording CACHE_LOOKUP metrics
      * @param now the current time to use for the time policy checks (avoids per-call OffsetDateTime.now())
+     * @param signingKeyCheck answers whether {@link CachedToken#getSigningKey()} is still a key of the issuer:
+     *                        {@code false} when the token has to be validated in full, or a
+     *                        {@code TokenValidationException} when it is refused
      * @return Optional containing the cached token if found and valid, empty otherwise
      * @throws TokenValidationException if the cached token is expired or exceeds its issuer's maximum token age
      */
     public Optional<AccessTokenContent> get(
             String tokenString,
             TokenValidatorMonitor performanceMonitor,
-            OffsetDateTime now) {
+            OffsetDateTime now,
+            Predicate<CachedToken> signingKeyCheck) {
 
         if (cache == null) {
             return Optional.empty();
@@ -232,8 +239,8 @@ public class AccessTokenCache {
                         SecurityEventCounter.EventType.TOKEN_AGE_EXCEEDED,
                         "Cached token exceeds the maximum token age"
                 );
-            } else {
-                // True cache hit - valid cached token under its issuer's time policy
+            } else if (isSigningKeyActive(cacheKey, existing, signingKeyCheck)) {
+                // True cache hit - valid cached token under its issuer's time policy, with its key still active
                 securityEventCounter.increment(SecurityEventCounter.EventType.ACCESS_TOKEN_CACHE_HIT);
                 return Optional.of(existing.getContent());
             }
@@ -241,6 +248,19 @@ public class AccessTokenCache {
 
         // Cache miss
         return Optional.empty();
+    }
+
+    /** Asks the check about an entry, and removes the entry unless the check accepts it. */
+    private boolean isSigningKeyActive(String cacheKey, CachedToken entry, Predicate<CachedToken> signingKeyCheck) {
+        boolean active = false;
+        try {
+            active = signingKeyCheck.test(entry);
+            return active;
+        } finally {
+            if (!active) {
+                cache.remove(cacheKey, entry);
+            }
+        }
     }
 
     /**
@@ -262,6 +282,7 @@ public class AccessTokenCache {
      *
      * @param tokenString the raw JWT token string as cache key
      * @param content the validated access token content to cache
+     * @param signingKey the key that verified the signature of the token
      * @param issuerContext the per-issuer validation context the token was validated with,
      *                      providing the issuer's clock skew and maximum token age
      * @param performanceMonitor the monitor for recording CACHE_STORE metrics
@@ -270,6 +291,7 @@ public class AccessTokenCache {
     public void put(
             String tokenString,
             AccessTokenContent content,
+            KeyInfo signingKey,
             ValidationContext issuerContext,
             TokenValidatorMonitor performanceMonitor) {
 
@@ -300,6 +322,7 @@ public class AccessTokenCache {
             CachedToken newCachedToken = CachedToken.builder()
                     .rawToken(tokenString)
                     .content(content)
+                    .signingKey(signingKey)
                     .expirationTime(expirationTime)
                     .clockSkewSeconds(issuerContext.getClockSkewSeconds())
                     .maxTokenAgeSeconds(issuerContext.getMaxTokenAgeSeconds())
@@ -315,7 +338,7 @@ public class AccessTokenCache {
 
                 // Enforce size limit after successful insertion
                 if (cache.size() > maxSize) {
-                    enforceSize();
+                    enforceSize(cacheKey);
                 }
             } else {
                 // Another thread won the race and already stored this token
@@ -334,8 +357,11 @@ public class AccessTokenCache {
      * Evicts 10% of entries (minimum 1) when cache is full to reduce eviction frequency.
      * Uses iteration order for eviction. Since JWTs self-expire, complex eviction
      * strategies are unnecessary - expired tokens are removed by background cleanup.
+     * The entry just stored is never evicted.
+     *
+     * @param storedKey the cache key of the entry just stored
      */
-    private void enforceSize() {
+    private void enforceSize(String storedKey) {
         if (cache != null && cache.size() >= maxSize) {
             // Calculate batch size: evict 10% or at least 1 entry
             int batchSize = Math.max(1, maxSize / 10);
@@ -344,9 +370,10 @@ public class AccessTokenCache {
             // Iterate and remove first N entries (random based on HashMap iteration order)
             var iterator = cache.entrySet().iterator();
             while (iterator.hasNext() && evicted < batchSize) {
-                iterator.next();
-                iterator.remove();
-                evicted++;
+                if (!iterator.next().getKey().equals(storedKey)) {
+                    iterator.remove();
+                    evicted++;
+                }
             }
 
             LOGGER.debug("Evicted %s tokens from cache due to size limit (current size: %s)", evicted, cache.size());

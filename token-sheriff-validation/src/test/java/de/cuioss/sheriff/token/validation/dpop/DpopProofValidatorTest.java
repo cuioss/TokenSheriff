@@ -185,15 +185,18 @@ class DpopProofValidatorTest extends DpopProofValidatorSupport {
         String rawAccessToken = "some.access.token";
         DecodedJwt accessToken = createAccessTokenJwt(thumbprint);
 
-        // Build proof with wrong typ
-        String dpopProof = buildDpopProofWithCustomTyp(keyPair, jwkMap, "RS256", rawAccessToken, "jwt");
-
-        AccessTokenRequest request = AccessTokenRequest.of(rawAccessToken,
-                Map.of("dpop", List.of(dpopProof)));
+        String htu = "https://resource.example.org/protectedresource";
+        AccessTokenRequest wrongTyp = new AccessTokenRequest(rawAccessToken, Map.of("dpop", List.of(
+                buildDpopProofWithCustomTypAndHtuHtm(keyPair, jwkMap, "RS256", rawAccessToken, "jwt", "GET", htu))), htu, "GET");
+        AccessTokenRequest rightTyp = new AccessTokenRequest(rawAccessToken, Map.of("dpop", List.of(
+                buildDpopProofWithCustomTypAndHtuHtm(keyPair, jwkMap, "RS256", rawAccessToken, "dpop+jwt", "GET", htu))), htu, "GET");
 
         var ex = assertThrows(TokenValidationException.class,
-                () -> validator.validate(request, accessToken, rawAccessToken));
+                () -> validator.validate(wrongTyp, accessToken, rawAccessToken));
         assertEquals(EventType.DPOP_PROOF_INVALID, ex.getEventType());
+        assertTrue(ex.getMessage().contains("typ"), ex.getMessage());
+        assertDoesNotThrow(() -> validator.validate(rightTyp, accessToken, rawAccessToken),
+                "the twin that differs in typ only must be accepted");
     }
 
     @Test
@@ -289,33 +292,6 @@ class DpopProofValidatorTest extends DpopProofValidatorSupport {
                 "The rejected proof must not have consumed the jti of the legitimate proof");
         assertEquals(0, securityEventCounter.getCount(EventType.DPOP_REPLAY_DETECTED),
                 "No replay must be detected");
-    }
-
-    @Test
-    @DisplayName("DpopConfig build should enforce the replay-window invariant ttl >= proofMaxAge + clockSkew (M3)")
-    void shouldEnforceReplayWindowInvariantOnBuild() {
-        // Under defaults the effective replay TTL must cover the full proof freshness window
-        // (proofMaxAge + clock skew), so a jti cannot expire while its proof is still fresh.
-        DpopConfig defaults = DpopConfig.builder().build();
-        assertTrue(
-                defaults.getNonceCacheTtlSeconds() >= defaults.getProofMaxAgeSeconds() + DpopConfig.DEFAULT_CLOCK_SKEW_SECONDS,
-                "Default replay TTL must cover proofMaxAge + clock skew");
-
-        // A configured TTL smaller than the freshness window is widened up to it, closing the window.
-        DpopConfig widened = DpopConfig.builder()
-                .proofMaxAgeSeconds(600)
-                .nonceCacheTtlSeconds(120)
-                .build();
-        assertEquals(600 + DpopConfig.DEFAULT_CLOCK_SKEW_SECONDS, widened.getNonceCacheTtlSeconds(),
-                "A TTL shorter than proofMaxAge + clock skew must be widened to the freshness window");
-
-        // A configured TTL that already covers the freshness window is preserved unchanged.
-        DpopConfig preserved = DpopConfig.builder()
-                .proofMaxAgeSeconds(300)
-                .nonceCacheTtlSeconds(1000)
-                .build();
-        assertEquals(1000, preserved.getNonceCacheTtlSeconds(),
-                "A TTL that already covers the freshness window must be preserved");
     }
 
     @ParameterizedTest(name = "Should honor a DPoP proof supplied under the \"{0}\" header (M4)")
@@ -414,15 +390,19 @@ class DpopProofValidatorTest extends DpopProofValidatorSupport {
         String rawAccessToken = "some.access.token";
         DecodedJwt accessToken = createAccessTokenJwt(thumbprint);
 
-        // Build proof with header JWK from one key but signed with different key
-        String dpopProof = buildDpopProofWithMismatchedKey(keyPairForSigning, jwkMap, "RS256", rawAccessToken);
-
-        AccessTokenRequest request = AccessTokenRequest.of(rawAccessToken,
-                Map.of("dpop", List.of(dpopProof)));
+        // The header JWK is that of one key, the signature that of another
+        String htu = "https://resource.example.org/protectedresource";
+        AccessTokenRequest wrongKey = new AccessTokenRequest(rawAccessToken, Map.of("dpop", List.of(
+                buildDpopProofWithHtuHtm(keyPairForSigning, jwkMap, "RS256", rawAccessToken, "GET", htu))), htu, "GET");
+        AccessTokenRequest rightKey = new AccessTokenRequest(rawAccessToken, Map.of("dpop", List.of(
+                buildDpopProofWithHtuHtm(keyPairForHeader, jwkMap, "RS256", rawAccessToken, "GET", htu))), htu, "GET");
 
         var ex = assertThrows(TokenValidationException.class,
-                () -> validator.validate(request, accessToken, rawAccessToken));
+                () -> validator.validate(wrongKey, accessToken, rawAccessToken));
         assertEquals(EventType.DPOP_PROOF_INVALID, ex.getEventType());
+        assertTrue(ex.getMessage().contains("signature"), ex.getMessage());
+        assertDoesNotThrow(() -> validator.validate(rightKey, accessToken, rawAccessToken),
+                "the twin signed with the key of its header must be accepted");
     }
 
     @Test

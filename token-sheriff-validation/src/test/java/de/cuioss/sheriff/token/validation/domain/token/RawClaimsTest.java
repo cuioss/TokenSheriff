@@ -305,7 +305,7 @@ class RawClaimsTest {
         @DisplayName("AccessTokenContent and CachedToken carry no field for raw claims")
         void shouldAddNoField() {
             assertEquals(Set.of("claims", "rawToken", "tokenType"), instanceFieldNames(AccessTokenContent.class));
-            assertEquals(Set.of("rawToken", "content", "expirationTime", "clockSkewSeconds", "maxTokenAgeSeconds"),
+            assertEquals(Set.of("rawToken", "content", "signingKey", "expirationTime", "clockSkewSeconds", "maxTokenAgeSeconds"),
                     instanceFieldNames(CachedToken.class));
         }
 

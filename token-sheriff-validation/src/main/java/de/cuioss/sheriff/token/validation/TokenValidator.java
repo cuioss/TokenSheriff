@@ -26,6 +26,7 @@ import de.cuioss.sheriff.token.validation.domain.token.IdTokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.SignatureVerifiedToken;
 import de.cuioss.sheriff.token.validation.domain.token.TokenContent;
 import de.cuioss.sheriff.token.validation.domain.token.UnvalidatedRefreshToken;
+import de.cuioss.sheriff.token.validation.dpop.DpopConfig;
 import de.cuioss.sheriff.token.validation.dpop.DpopProofValidator;
 import de.cuioss.sheriff.token.validation.dpop.DpopReplayProtection;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
@@ -413,24 +414,43 @@ public class TokenValidator implements Closeable {
 
     /**
      * Creates the DPoP replay protection shared by all DPoP-enabled issuers. It is sized with the
-     * maximum nonce-cache TTL and the maximum nonce-cache size across those issuers, for consistent
-     * behavior.
+     * longest retention ({@link #replayRetentionSeconds(List)}) and the maximum
+     * nonce-cache size across those issuers, for consistent behavior.
      *
      * @param enabledIssuerConfigs the enabled issuer configurations
      * @return the shared replay protection, or {@code null} if no issuer has DPoP enabled
      */
     private static @Nullable DpopReplayProtection createDpopReplayProtection(List<IssuerConfig> enabledIssuerConfigs) {
-        long maxNonceCacheTtl = 0;
         int maxNonceCacheSize = 0;
         for (IssuerConfig issuerConfig : enabledIssuerConfigs) {
-            if (issuerConfig.getDpopConfig() != null) {
-                maxNonceCacheTtl = Math.max(maxNonceCacheTtl, issuerConfig.getDpopConfig().getNonceCacheTtlSeconds());
-                maxNonceCacheSize = Math.max(maxNonceCacheSize, issuerConfig.getDpopConfig().getNonceCacheSize());
+            DpopConfig dpopConfig = issuerConfig.getDpopConfig();
+            if (dpopConfig != null) {
+                maxNonceCacheSize = Math.max(maxNonceCacheSize, dpopConfig.getNonceCacheSize());
             }
         }
         return maxNonceCacheSize > 0
-                ? new DpopReplayProtection(maxNonceCacheTtl, maxNonceCacheSize)
+                ? new DpopReplayProtection(replayRetentionSeconds(enabledIssuerConfigs), maxNonceCacheSize)
                 : null;
+    }
+
+    /**
+     * The time a {@code jti} is kept, the longest any issuer needs: its configured time, and never less than a
+     * proof can be accepted. A proof is accepted while its age lies between minus the clock skew and the maximum age; the
+     * further second covers that an age counts whole seconds.
+     *
+     * @param enabledIssuerConfigs the enabled issuer configurations
+     * @return the retention in seconds, {@code 0} when no issuer has DPoP enabled
+     */
+    static long replayRetentionSeconds(List<IssuerConfig> enabledIssuerConfigs) {
+        return enabledIssuerConfigs.stream()
+                .filter(issuerConfig -> issuerConfig.getDpopConfig() != null)
+                .mapToLong(issuerConfig -> replayRetentionSeconds(issuerConfig, issuerConfig.getDpopConfig()))
+                .max().orElse(0);
+    }
+
+    private static long replayRetentionSeconds(IssuerConfig issuerConfig, DpopConfig dpopConfig) {
+        return Math.max(dpopConfig.getNonceCacheTtlSeconds(),
+                dpopConfig.getProofMaxAgeSeconds() + issuerConfig.getClockSkewSeconds() + 1);
     }
 
     /**

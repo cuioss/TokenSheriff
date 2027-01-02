@@ -152,7 +152,8 @@ public class ValidationContext {
      * @return true if {@code now} is at or after {@code expirationTime + clockSkewSeconds}, false otherwise
      */
     public static boolean isExpired(OffsetDateTime expirationTime, int clockSkewSeconds, OffsetDateTime now) {
-        return !expirationTime.plusSeconds(clockSkewSeconds).isAfter(now);
+        // The skew is taken from the current time: added to an expiration time near the largest date it overflows
+        return !expirationTime.isAfter(now.minusSeconds(clockSkewSeconds));
     }
 
     /**

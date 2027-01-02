@@ -18,10 +18,10 @@ package de.cuioss.sheriff.token.validation.jwe;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("JweAlgorithmPreferences Tests")
 class JweAlgorithmPreferencesTest {
@@ -74,15 +74,29 @@ class JweAlgorithmPreferencesTest {
     }
 
     @Test
-    @DisplayName("RSA1_5 should be rejected even with custom preferences")
-    void shouldRejectRsa15EvenWithCustomPrefs() {
-        // Even if someone tries to add RSA1_5 to supported list, isKeyManagementSupported
-        // checks REJECTED_KEY_ALGORITHMS first
-        var prefs = new JweAlgorithmPreferences(
-                List.of("RSA1_5", "RSA-OAEP"),
-                List.of("A256GCM"));
+    @DisplayName("Should refuse RSA1_5 at construction")
+    void shouldRefuseRsa15InCustomList() {
+        var keyManagement = List.of("RSA1_5", "RSA-OAEP");
+        var contentEncryption = List.of("A256GCM");
 
-        assertFalse(prefs.isKeyManagementSupported("RSA1_5"));
-        assertTrue(prefs.isKeyManagementSupported("RSA-OAEP"));
+        var refusal = assertThrows(IllegalArgumentException.class,
+                () -> new JweAlgorithmPreferences(keyManagement, contentEncryption));
+
+        assertTrue(refusal.getMessage().contains("RSA1_5"), refusal.getMessage());
+    }
+
+    @Test
+    @DisplayName("Should not change when the caller changes the lists")
+    void shouldCopyTheLists() {
+        var keyManagement = new ArrayList<>(List.of("RSA-OAEP"));
+        var contentEncryption = new ArrayList<>(List.of("A256GCM"));
+        var prefs = new JweAlgorithmPreferences(keyManagement, contentEncryption);
+
+        keyManagement.add("ECDH-ES");
+        contentEncryption.clear();
+
+        assertAll(
+                () -> assertEquals(List.of("RSA-OAEP"), prefs.getSupportedKeyManagementAlgorithms()),
+                () -> assertEquals(List.of("A256GCM"), prefs.getSupportedContentEncryptionAlgorithms()));
     }
 }

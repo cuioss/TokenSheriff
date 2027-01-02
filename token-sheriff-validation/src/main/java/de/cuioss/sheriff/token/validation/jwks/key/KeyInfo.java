@@ -41,6 +41,10 @@ import java.security.PublicKey;
  *              this value to select the correct key for signature verification. Key IDs are
  *              particularly important in environments with key rotation, where multiple
  *              valid keys may exist simultaneously.
+ * @param algorithmDefaulted {@code true} when the JWK of an RSA key named no {@code alg} and
+ *              {@code algorithm} was set to RS256. Such a key verifies every RS* and PS* algorithm; a key
+ *              whose JWK names its {@code alg} verifies that algorithm only (RFC 7517 section 4.4,
+ *              RFC 8725 section 3.1).
  *
  * @since 1.0
  * @author Oliver Wolff
@@ -48,14 +52,28 @@ import java.security.PublicKey;
 public record KeyInfo(
 PublicKey key,
 String algorithm,
-String keyId
+String keyId,
+boolean algorithmDefaulted
 ) {
+    /**
+     * Creates a new KeyInfo for a key whose algorithm is known.
+     *
+     * @param key the public key used for JWT signature verification
+     * @param algorithm the algorithm identifier associated with this key
+     * @param keyId the unique identifier for this key
+     * @throws IllegalArgumentException if any parameter is null
+     */
+    public KeyInfo(PublicKey key, String algorithm, String keyId) {
+        this(key, algorithm, keyId, false);
+    }
+
     /**
      * Creates a new KeyInfo record with validation.
      *
      * @param key the public key used for JWT signature verification
      * @param algorithm the algorithm identifier associated with this key
      * @param keyId the unique identifier for this key
+     * @param algorithmDefaulted whether the algorithm is an assumption
      * @throws IllegalArgumentException if any parameter is null
      */
     public KeyInfo {
