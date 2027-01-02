@@ -1,14 +1,16 @@
-# PLAN-16: BFF extension: the seams a standalone BFF application still lacks
+# PLAN-16: BFF extension: the seams a standalone BFF application still lacks, and documentation by usage
 
 epic: quality-report-2026-12
 workstream: WS-03
 
 > Staged plan spec. SELF-SUFFICIENT: the emitted command is a one-line pointer to this file.
 >
-> **Scope.** Five deliverables. They come from no finding of the report: the operator asked on 2027-01-02 whether a project such as
-> Audit Notary can be a standalone BFF server with one Quarkus module on this extension, and then for a spec of the gaps.
+> **Scope.** Six deliverables: five seams, and the documentation from the start page on. They come from no finding of the report: the operator asked on 2027-01-02 whether a project such as
+> Audit Notary can be a standalone BFF server with one Quarkus module on this extension, and then for a spec of the gaps; on the
+> same day the operator added the documentation to this task.
 >
-> **Size.** One pull request, estimated at 45 files. If it grows past the limit, deliverables 4 and 5 are the second one.
+> **Size.** One pull request, estimated at 65 files. Six deliverables in one plan are the operator's word. If it grows past the
+> limit, deliverable 6 is the second one: it shares few files with the others.
 >
 > **Grounding.** Every OBSERVED claim was read at `46ed5913` (2027-01-02). Nothing was reproduced by a run. The needs of Audit Notary
 > were read at its `origin/main`, `1444c1d8`.
@@ -20,6 +22,9 @@ it cannot do without working around the extension: read the claims of the ID tok
 find its own open connections when a session ends, and open a session in a test without an identity provider. This plan adds a
 supported way for each, and lets a test move the time of the extension. Defaults stay as they are for an application that uses none
 of it, except for the signature of `SessionAugmentor`.
+
+A reader of the start page does not learn that such an application is possible: it presents a validation library. The documentation is
+rewritten from that page on, by the four ways to use Token-Sheriff.
 
 ## Deliverables
 
@@ -124,6 +129,48 @@ of it, except for the signature of `SessionAugmentor`.
    - Skills: pm-dev-java:java-quarkus, pm-dev-java:java-cdi, pm-dev-java:junit-core, pm-documents:ref-asciidoc
    - Persona: implementer
 
+6. **The documentation starts from the four usages.** The operator, 2027-01-02: rewrite the documentation from the entry point on; the
+   four usages must be described clearly, what and how; the start README links to the README of the module for each, a plain module or
+   a Quarkus module, with the more precise description there and a diagram where it helps.
+   Today `README.md` answers "What is it?" with "A comprehensive library for validating JWT tokens". Session and BFF appear only as rows
+   of the module table far below, the quick start ends at the client engine, and the two smaller Quarkus extensions link to the README
+   of their parent, which describes the validation. The BFF extension has no README.
+
+   | Usage | What for | Plain Java | Quarkus |
+   |---|---|---|---|
+   | Validate tokens | an API that accepts bearer tokens | `token-sheriff-validation` | `token-sheriff-validation-quarkus` |
+   | Acquire tokens | a server that calls others, or runs the login flow itself | `token-sheriff-client` | `token-sheriff-client-quarkus` |
+   | Keep sessions | a BFF or gateway on a framework of its own | `token-sheriff-session` | none of its own; comes with the BFF extension |
+   | Be the backend of a front end | a browser application whose tokens stay on the server | none; build on the session module | `token-sheriff-bff-quarkus` |
+
+   - *`README.md`.* Opens with what Token-Sheriff is as a whole, then the four usages: for each one what it is for, when to take it and when
+     not, the one dependency to add, the smallest working example or the first step, and the link to its module. A reader who knows only
+     the own problem finds the usage without knowing a module name. One diagram shows the four and how they build on each other. Say what
+     works together, above all a BFF that also accepts bearer tokens. The badges, the motivation and the performance links stay, below the
+     usages; the motivation is marked as the one of the validation. Long samples move to the module they belong to.
+   - *The six module READMEs* follow one order: what it is, when to take it and what to take instead, the dependency with its version or
+     the BOM, the first working example, what it does, what stays with the application, where to read on. The plain and the Quarkus module
+     of one usage link to each other. Each has a diagram where one says more than the text; use the existing ones first
+     (`validation-pipeline.svg`, `client-auth-code-pkce.svg`, the four of the BFF).
+   - *`token-sheriff-bff-quarkus/README.adoc` is new*, on the operator's word above. It is short: it explains and links to the integrator's
+     guide for the steps, and repeats no configuration table. It names the seams of deliverables 1 to 5.
+   - *`token-sheriff-quarkus-parent/README.adoc`* becomes the overview of the three extensions: which one for what, how they depend on each
+     other, build and tests. Its description of the validation extension moves to the README of that extension and is not kept twice.
+   - *The hubs* `doc/README.adoc` and `token-sheriff-quarkus-parent/doc/README.adoc` use the same four names in the same order and link to
+     the module READMEs. The `guide` links of the validation and the BFF extension in `quarkus-extension.yaml` name their own README.
+   - *Rules.* One fact has one home and the others link to it. What the text says about behaviour is read in the code, not copied from the
+     old text. Every example is taken from tested code or is covered by a test. Say what is not released yet. The normative documents
+     (requirements, specifications, architecture, threat models, ADRs) are not rewritten here.
+   Write this deliverable last, so that it describes the state after 1 to 5, as commits of its own.
+   Done-when: `README.md` names the four usages before any badge block of the benchmarks, each with its dependency and a link to a README
+   that exists; each of the six module READMEs has the parts above; every relative link, `xref` and anchor in the changed files resolves,
+   also those from unchanged files into moved sections, shown by a check whose output is in the pull request; the examples of
+   `README.md` compile or start in a test or are quoted from tested code; `ConfigurationExamplesTest`, `DocumentedPackagePatternTest` and
+   `QuotedRegionTest` pass; each new diagram is readable in the light and the dark theme; a reviewer without knowledge of the project, an
+   agent with a fresh context given `README.md` only, names the right module for each of five described applications.
+   - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc, pm-documents:ref-svg-diagrams
+   - Persona: documenter
+
 Done-when for the plan: every deliverable above meets its Done-when or is named as left out; the build of the changed modules
 and of the modules that depend on them passes; the integration tests pass; the pull request changes at most 100 files; the
 Sonar read at the head shows no open new-code finding (a failed read is `unknown`, never `0`); every review comment is answered
@@ -141,7 +188,7 @@ and resolved.
 - A bean an application may replace is `@Reserve` with `@Priority(0)`; no `io.quarkus.arc.DefaultBean`.
 - Free numbers at `46ed5913`: BFF-13, BFF WARN 114, BFF ERROR 203. PLAN-10 adds records to the same catalogue; whichever lands second
   takes the next ones. Extend BFF-5, BFF-6 and BFF-7 before adding a requirement; a new one is likely for deliverables 4 and 5 only.
-- Extend the existing documents; no new document. Each quoted region of the guide has its source in the integration-test application
+- Extend the existing documents. The one new document is the README of the BFF extension (deliverable 6). Each quoted region of the guide has its source in the integration-test application
   (`QuotedRegionTest`).
 - A new bean has to survive the removal of unused beans when only the application or a test injects it, and work in the native image.
 - `BffEndpointsHooksTest` and `BffEndpointsCallbackTest` are above 400 lines: put new tests into classes of their own, by topic.
@@ -176,6 +223,12 @@ and resolved.
 - OBSERVED: metadata that cannot be resolved leaves the session as not refreshable and the request goes on — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/SessionRefresher.java` § `refreshIfDue`
 - OBSERVED: the producer names the system clock at nine places — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/TokenSheriffBffProducer.java` (lines 207, 223, 237, 285, 490, 491, 500, 544, 546)
 - OBSERVED: beside the producer only default constructors of the session module name the system clock, and nothing calls `Instant.now` or `currentTimeMillis` — searched at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/java/de/cuioss/sheriff/token/bff/quarkus/` and `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/`
+- OBSERVED: the start page describes the validation only, and its module table links the validation and the client extension to the README of their parent — read at `README.md` § What is it?, § Modules
+- OBSERVED: the BFF extension has no README; the other five modules of the table in deliverable 6 have one — read at `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`
+- OBSERVED: the README of the Quarkus parent describes the validation extension under § Core Concepts and § Usage Examples — read at `token-sheriff-quarkus-parent/README.adoc`
+- OBSERVED: links from other files name sections of the README of the Quarkus parent (`_maven_coordinates`, `bearer-auth-declarative-security`), and `README.md` names `java-level` of the validation README — found by a search for `README.adoc#`
+- OBSERVED: the configuration examples in the README of the validation extension are resolved by a test, those of the parent README are not — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/test/java/de/cuioss/sheriff/token/quarkus/config/ConfigurationExamplesTest.java` § `DOCUMENTS`
+- HYPOTHESIS: a BFF application accepts bearer tokens on other routes in the same build without further code — confirm/refute at `doc/bff/integrator-guide.adoc` § Protect a route and read the identity and its tests (verify-at-outline)
 - OBSERVED: no staged or archived plan of this repository builds one of the five — read in the ledger on 2027-01-02: PLAN-10 was read in full; the other specs and the three archived epics were searched by keyword
 - Verify-first clause: if PLAN-10 or any other change of the BFF extension landed since `46ed5913`, read the cited places again before
   the outline. Write the failing test of a deliverable first.
@@ -208,6 +261,20 @@ and resolved.
 - OBSERVED: `doc/resources/diagrams/bff-hooks.svg`
 - HYPOTHESIS: `doc/LogMessages.adoc` (the new record) [append]
 - HYPOTHESIS: `doc/developer/test-impl-mapping.adoc` (new test classes) [append]
+- OBSERVED: `README.md`
+- OBSERVED: `doc/README.adoc`
+- OBSERVED: `token-sheriff-validation/README.adoc`
+- OBSERVED: `token-sheriff-client/README.adoc`
+- OBSERVED: `token-sheriff-session/README.adoc`
+- OBSERVED: `token-sheriff-quarkus-parent/README.adoc`
+- OBSERVED: `token-sheriff-quarkus-parent/doc/README.adoc`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/README.adoc`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus-deployment/README.adoc`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-client-quarkus/README.adoc`
+- HYPOTHESIS: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/README.adoc` (new)
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/resources/META-INF/quarkus-extension.yaml`
+- OBSERVED: `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/src/main/resources/META-INF/quarkus-extension.yaml`
+- HYPOTHESIS: `doc/resources/diagrams/` (a new diagram of the four usages, others where a module README needs one)
 
 ## Dependencies and Sequencing
 
@@ -219,6 +286,12 @@ and resolved.
   credentials).
 - Order: proposed before PLAN-10, which is held, and before the release 0.9.11, so that the changed `SessionAugmentor` is never
   released in its old form. The operator decides, and decides the emission, because this plan changes main code of the BFF extension.
+- Overlaps with: PLAN-14, in the README of the validation extension. It runs; deliverable 6 starts from its landed text.
+- Overlaps with: PLAN-03, in `README.md` (link to the security policy), the READMEs of the client and the Quarkus parent (dead links). The
+  module diagram `module-architecture.svg` stays with PLAN-03, deliverable 24: link it, do not change it. PLAN-10, deliverable 9, adds the
+  BOM and a login sample to the client README: if it has not landed, deliverable 6 does both and says so in the inbox message.
+- Overlaps with: PLAN-03 and PLAN-10, which own the text "empty skeleton" in the POM files and the package documentation of the client
+  extension: leave it.
 - Adjacent to: PLAN-13 (client and client extension); both append to `doc/LogMessages.adoc` and `doc/developer/test-impl-mapping.adoc`.
 - Adjacent to: `token-sheriff-session/` and `token-sheriff-client/`, used and not changed.
 - Not in scope: sessions for local users of a production application, form login beside the extension, a session store shared by

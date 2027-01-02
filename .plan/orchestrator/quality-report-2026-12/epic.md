@@ -217,7 +217,10 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2027-01-02 — PLAN-14 emitted beside PLAN-15, on the operator's word of the same day ("land and emit"). The two share no file.
 - 2027-01-02 — The operator: write a spec for the gaps that keep a project such as Audit Notary from being a standalone BFF server, after a
   check of the other orchestrators. Nobody builds them: not this epic, not the three archived ones, not API Sheriff, not Audit Notary. Staged as
-  PLAN-16 (five deliverables) and not folded into PLAN-10, which is near the size limit, is held, and bars new public API.
+  PLAN-16 and not folded into PLAN-10, which is near the size limit, is held, and bars new public API.
+- 2027-01-02 — The operator: the documentation belongs to the same task, rewritten from the start README on by the four usages (validate,
+  acquire, session, BFF), each linking to its plain or Quarkus module. Added to PLAN-16 as deliverable 6, which makes it six, unsplit on the
+  operator's word; the README of the BFF extension is a new document on that word.
 
 ## Open Defects
 
