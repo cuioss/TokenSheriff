@@ -155,7 +155,7 @@ public class EndSessionFlow {
 
     /**
      * Verifies the {@code state} echoed on the post-logout redirect against the session-bound state
-     * the client sent on the end-session request — the RP-initiated-logout CSRF check (M2).
+     * the client sent on the end-session request — the RP-initiated-logout CSRF check.
      * <p>
      * {@link #buildLogoutRedirect} sends a {@code state}, but a state that is never checked on the way
      * back provides no protection: an attacker-forged post-logout redirect could drive the relying

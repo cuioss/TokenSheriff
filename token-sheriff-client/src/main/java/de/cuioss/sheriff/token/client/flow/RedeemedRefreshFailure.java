@@ -16,9 +16,9 @@
 package de.cuioss.sheriff.token.client.flow;
 
 /**
- * Implemented by every exception {@link RefreshFlow#refresh(
- * de.cuioss.sheriff.token.client.discovery.ProviderMetadata, String)} raises <em>after</em> the
- * authorization server has answered and therefore after it has redeemed the presented refresh token,
+ * Implemented by the exceptions {@link RefreshFlow#refresh(
+ * de.cuioss.sheriff.token.client.discovery.ProviderMetadata, String)} raises over a token response it
+ * accepted, and therefore after the authorization server has redeemed the presented refresh token,
  * and by every refusal {@link RefreshResultVerifier} raises over the result of such an exchange — a
  * refreshed ID token that fails validation ({@link RedeemedValidationRefusalException}), or one that is
  * inconsistent with the refreshed access token or a refreshed access token that does not name the bound
@@ -33,19 +33,12 @@ package de.cuioss.sheriff.token.client.flow;
  * closes that gap without a second, competing entry point into the flow: {@code refresh} stays the one
  * overridable method, so a subclass that intercepts it stays on the production path.
  * <p>
- * <strong>Absence is as meaningful as presence — but it is not one state.</strong> A failure raised
- * <em>before</em> the server processed the request — a connection failure, a DNS failure, an
- * SSRF-blocked target, or a non-success HTTP status — does not implement this interface. That absence
- * is what stops a transient network fault from being mistaken for a burned credential and destroying a
- * working session. It does not, however, mean the presented token is necessarily alive: one shape
- * inside it, a {@code 4xx} whose RFC 6749 §5.2 body names {@code invalid_grant}, is the server
- * declaring this credential dead without ever redeeming it, and is carried by
- * {@link CredentialRejectedException}. Callers must therefore classify through
- * {@link RefreshFlow#classify(Throwable)} rather than by listing exception types, so all three
- * situations — {@link RefreshFailureClassification.Kind#PRE_REDEMPTION},
- * {@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED} and
- * {@link RefreshFailureClassification.Kind#REDEEMED}, the last of which folds in the
- * success response the token endpoint client did not accept ({@link RedeemedResponseException}) — are decided in one place.
+ * <strong>Absence is as meaningful as presence — but it is not one state.</strong> A failure that does
+ * not implement this interface either carries its redemption in another form
+ * ({@link RedeemedResponseException}) or leaves the client with no evidence that the server processed the
+ * grant, which still does not mean that the presented token is alive. Callers must therefore classify
+ * through {@link RefreshFlow#classify(Throwable)} rather than by listing exception types;
+ * {@link RefreshFailureClassification} describes every kind it can answer.
  *
  * @since 1.0
  * @author Oliver Wolff

@@ -20,6 +20,7 @@ import de.cuioss.http.security.database.AttackTestCase;
 import de.cuioss.http.security.database.ModSecurityCRSAttackDatabase;
 import de.cuioss.http.security.database.OWASPTop10AttackDatabase;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -34,9 +35,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Drives the curated {@code http.security} attack corpora through the authorization-code callback
- * surface and asserts it fails closed: no adversarial {@code state} ever matches the flow context, so
- * an injected code is always rejected, and every attack payload is treated as inert data by
- * {@link CallbackParameters} rather than being trusted or executed.
+ * surface: {@link CallbackParameters} decodes each payload as inert data, {@link CallbackHandler} returns
+ * it unchanged as a code, refuses it beside the right {@code state}, and reports it only escaped as an
+ * error code.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -49,23 +50,23 @@ class CallbackParametersAttackDatabaseTest {
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an injected code whose state is an OWASP Top 10 attack payload")
-    void rejectsOwaspAttackStates(AttackTestCase testCase) {
-        assertRejectedAsForgedState(testCase.attackString());
+    @DisplayName("Should return an OWASP Top 10 payload as the code it is, and refuse it beside the right state")
+    void containsOwaspPayloads(AttackTestCase testCase) {
+        assertPayloadContained(testCase.attackString());
     }
 
     @ParameterizedTest
     @ArgumentsSource(ApacheCVEAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an injected code whose state is an Apache CVE attack payload")
-    void rejectsApacheCveAttackStates(AttackTestCase testCase) {
-        assertRejectedAsForgedState(testCase.attackString());
+    @DisplayName("Should return an Apache CVE payload as the code it is, and refuse it beside the right state")
+    void containsApacheCvePayloads(AttackTestCase testCase) {
+        assertPayloadContained(testCase.attackString());
     }
 
     @ParameterizedTest
     @ArgumentsSource(ModSecurityCRSAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an injected code whose state is a ModSecurity CRS attack payload")
-    void rejectsModSecurityAttackStates(AttackTestCase testCase) {
-        assertRejectedAsForgedState(testCase.attackString());
+    @DisplayName("Should return a ModSecurity CRS payload as the code it is, and refuse it beside the right state")
+    void containsModSecurityPayloads(AttackTestCase testCase) {
+        assertPayloadContained(testCase.attackString());
     }
 
     @ParameterizedTest
@@ -76,13 +77,16 @@ class CallbackParametersAttackDatabaseTest {
         var parameters = new CallbackParameters(Generators.nonBlankStrings().next(),
                 context.state(), testCase.attackString(), null, null);
 
-        assertThrows(ClientProtocolException.class, () -> handler.handle(context, parameters),
-                "an attack payload delivered as an error callback must be rejected");
+        var refusal = assertThrows(ClientProtocolException.class, () -> handler.handle(context, parameters));
+
+        assertEquals("authorization server returned an unrecognized error callback: "
+                + ErrorTextSanitizer.sanitize(testCase.attackString()), refusal.getMessage(),
+                "the payload is reported as an unknown code, and only escaped");
     }
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should decode an attack payload through the real parse(rawQuery) path as inert data (TEST-8)")
+    @DisplayName("Should decode an attack payload through the real parse(rawQuery) path as inert data")
     void treatsAttackPayloadAsInertData(AttackTestCase testCase) {
         String payload = testCase.attackString();
         String encoded = URLEncoder.encode(payload, StandardCharsets.UTF_8);
@@ -101,20 +105,39 @@ class CallbackParametersAttackDatabaseTest {
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject a smuggled duplicate state on the real parse path (RFC 9700 §4.7.3, TEST-8)")
+    @DisplayName("Should reject a smuggled duplicate state on the real parse path (RFC 9700 §4.7.3)")
     void rejectsSmuggledDuplicateState(AttackTestCase testCase) {
         String encoded = URLEncoder.encode(testCase.attackString(), StandardCharsets.UTF_8);
         String rawQuery = "state=" + encoded + "&state=" + encoded;
 
-        assertThrows(IllegalArgumentException.class, () -> CallbackParameters.parse(rawQuery),
-                "a smuggled second state must be rejected by parse, never silently last-wins");
+        var refusal = assertThrows(IllegalArgumentException.class, () -> CallbackParameters.parse(rawQuery));
+
+        assertTrue(refusal.getMessage().startsWith("duplicate callback parameter rejected"),
+                "a second state is refused as a duplicate, but was: " + refusal.getMessage());
     }
 
-    private void assertRejectedAsForgedState(String attackState) {
-        var context = FlowContext.create(REDIRECT_URI);
-        var injected = new CallbackParameters(Generators.nonBlankStrings().next(), attackState, null, null, null);
+    /**
+     * The payload as the {@code code} of a callback with the right {@code state} is returned as it was
+     * sent. Added to the right {@code state}, in front of it or behind it, it makes a mismatch.
+     */
+    private void assertPayloadContained(String payload) {
+        var accepted = FlowContext.create(REDIRECT_URI);
+        var behind = FlowContext.create(REDIRECT_URI);
+        var inFront = FlowContext.create(REDIRECT_URI);
 
-        assertThrows(ClientProtocolException.class, () -> handler.handle(context, injected),
-                "an attack-payload state can never match the flow context, so the code is rejected");
+        assertAll("payload " + payload,
+                () -> assertEquals(payload, handler.handle(accepted,
+                                new CallbackParameters(payload, accepted.state(), null, null, null)),
+                        "the code is returned as it was sent"),
+                () -> assertStateRefused(behind, behind.state() + payload),
+                () -> assertStateRefused(inFront, payload + inFront.state()));
+    }
+
+    private void assertStateRefused(FlowContext context, String state) {
+        var parameters = new CallbackParameters(Generators.letterStrings(10, 20).next(), state, null, null, null);
+
+        var refusal = assertThrows(ClientProtocolException.class, () -> handler.handle(context, parameters));
+
+        assertEquals("authorization callback 'state' does not match the flow context", refusal.getMessage());
     }
 }

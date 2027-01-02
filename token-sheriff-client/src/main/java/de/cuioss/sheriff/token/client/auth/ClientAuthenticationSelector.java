@@ -39,7 +39,7 @@ import java.util.Set;
  * a transport-layer binding the transport cannot honor (no {@code SSLContext} client key material
  * is plumbed), so selecting it would produce an unauthenticated request. The selector skips it even
  * when the AS advertises it, so a working {@code client_secret_basic} is preferred rather than
- * silently downgraded to a non-functional mTLS method (H4). DPoP (RFC 9449) is the
+ * silently downgraded to a non-functional mTLS method. DPoP (RFC 9449) is the
  * sender-constraining direction and is explicitly not a client-authentication method.
  *
  * @since 1.0
@@ -73,7 +73,7 @@ public class ClientAuthenticationSelector {
             if (candidate.method() == ClientAuthMethod.TLS_CLIENT_AUTH) {
                 // Transport cannot honor mutual-TLS (no SSLContext client key material is plumbed),
                 // so selecting tls_client_auth would produce an unauthenticated request. Skip it even
-                // when advertised, preferring a working method rather than downgrading silently (H4).
+                // when advertised, preferring a working method rather than downgrading silently.
                 continue;
             }
             if (advertised.contains(candidate.method().getMetadataValue())
@@ -93,7 +93,7 @@ public class ClientAuthenticationSelector {
 
     private static Set<String> advertisedMethods(ProviderMetadata metadata) {
         // getTokenEndpointAuthMethods() returns a null-element-free list, so Set.copyOf cannot NPE on
-        // a JSON null array element in token_endpoint_auth_methods_supported (L6).
+        // a JSON null array element in token_endpoint_auth_methods_supported.
         List<String> advertised = metadata.getTokenEndpointAuthMethods();
         if (advertised.isEmpty()) {
             // RFC 8414: client_secret_basic is the default when the AS omits the metadata.

@@ -34,12 +34,14 @@ import de.cuioss.test.mockwebserver.URIBuilder;
 import lombok.Getter;
 import okhttp3.tls.HandshakeCertificates;
 import okhttp3.tls.HeldCertificate;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 
+import javax.net.ssl.SSLContext;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,16 +57,16 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>
  * Every other wired-flow test builds the client with {@code allowInsecureHttp(true)} and drives the
  * plaintext transport, so the TLS branch of {@link BackChannelHttp} — the {@code https://} handler
- * build plus the real JDK {@link javax.net.ssl.SSLContext} handshake — was never exercised. This class
+ * build plus the real JDK {@link SSLContext} handshake — was never exercised. This class
  * drives the {@code authorization_code} exchange over a TLS-enabled {@link mockwebserver3.MockWebServer}
  * with a client that does <em>not</em> permit cleartext.
  * <p>
  * A client can be given its own trust material through {@code ClientConfiguration.sslContext}
- * ({@code CLIENT-15}); {@code BackChannelHttpTlsTrustTest} and {@code DiscoveryAdversarialTest} cover that
- * setting. This class deliberately sets none: it covers the default, a client without the setting, whose
- * transport builds its {@link javax.net.ssl.SSLContext} from the trust store of the JVM. That store can be
- * changed for a test only through the {@code javax.net.ssl.trustStore} system properties, which hold for
- * the whole JVM, so this is the one class that sets them. To make the loopback handshake real (rather
+ * ({@code CLIENT-15}); two cases here set it, one of them against a trust store of the JVM that would accept
+ * the server. The others cover the default, a client without the setting, whose transport builds its
+ * {@link SSLContext} from the trust store of the JVM. That store can be changed for a test only through the
+ * {@code javax.net.ssl.trustStore} system properties, which hold for the whole JVM; this class and
+ * {@code BackChannelHostnameVerificationTest} set them. To make the loopback handshake real (rather
  * than disabling verification), it serves a self-signed certificate it controls (via
  * {@link TestProvidedCertificate}) and, for the positive case, installs a matching trust store through
  * those properties. The negative case installs a trust store that trusts an <em>unrelated</em>
@@ -182,14 +184,64 @@ class WiredFlowHttpsTest {
         var flow = flow(config);
         var clientAuth = auth(config);
 
-        assertThrows(TransportException.class,
+        var failure = assertThrows(TransportException.class,
                 () -> flow.exchange(metadata, context, callback, clientAuth),
                 "a TLS handshake against an untrusted server certificate must fail the back-channel call");
         moduleDispatcher.assertCallsAnswered(0);
+        TlsRefusals.assertChainRefused(failure);
+    }
+
+    @Test
+    @DisplayName("exchange() is refused when the configured SSLContext trusts another certificate (CLIENT-15)")
+    void shouldRefuseExchangeWhenConfiguredSslContextTrustsAnotherCertificate(URIBuilder uriBuilder) throws Exception {
+        // The trust store of the JVM accepts the server, so only the configured context can refuse it.
+        installClientTrustStore(SERVER_CERTIFICATE.certificate());
+        var config = tlsConfig(trusting(UNRELATED_CERTIFICATE));
+        var context = FlowContext.create(REDIRECT_URI);
+        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
+                context.state(), null, null, null);
+        var metadata = metadataWithTokenEndpoint(uriBuilder);
+        var flow = flow(config);
+        var clientAuth = auth(config);
+
+        var failure = assertThrows(TransportException.class,
+                () -> flow.exchange(metadata, context, callback, clientAuth),
+                "the configured trust material decides, not the trust store of the JVM");
+        moduleDispatcher.assertCallsAnswered(0);
+        TlsRefusals.assertChainRefused(failure);
+    }
+
+    @Test
+    @DisplayName("exchange() completes when the configured SSLContext trusts the server certificate (CLIENT-15)")
+    void shouldCompleteExchangeWithConfiguredSslContext(URIBuilder uriBuilder) {
+        var config = tlsConfig(trusting(SERVER_CERTIFICATE));
+        var context = FlowContext.create(REDIRECT_URI);
+        idHolder.withClaim("nonce", ClaimValue.forPlainString(context.nonce()));
+        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), null,
+                idHolder.getRawToken(), 300));
+        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
+                context.state(), null, null, null);
+
+        var result = flow(config).exchange(metadataWithTokenEndpoint(uriBuilder), context, callback, auth(config));
+
+        assertNotNull(result.accessToken(), "the configured context reaches the handshake");
+        moduleDispatcher.assertCallsAnswered(1);
+    }
+
+    private static SSLContext trusting(HeldCertificate trusted) {
+        return new HandshakeCertificates.Builder()
+                .addTrustedCertificate(trusted.certificate())
+                .build()
+                .sslContext();
     }
 
     private static ClientConfiguration tlsConfig() {
+        return tlsConfig(null);
+    }
+
+    private static ClientConfiguration tlsConfig(@Nullable SSLContext sslContext) {
         return ClientFixtures.confidentialClient()
+                .sslContext(sslContext)
                 // Deliberately NOT allowInsecureHttp(true): this exercises the real TLS branch.
                 // Loopback is admitted so the TLS handshake, not the egress policy, decides the outcome.
                 .allowLoopbackEgress(true)
@@ -213,7 +265,7 @@ class WiredFlowHttpsTest {
 
     /**
      * Writes a PKCS12 trust store containing {@code trusted} and points the JVM trust-store system
-     * properties at it, so the {@code cui-http} handler's default-trust {@link javax.net.ssl.SSLContext}
+     * properties at it, so the {@code cui-http} handler's default-trust {@link SSLContext}
      * trusts exactly that certificate. The prior property values are captured for {@code @AfterEach}
      * restoration.
      */

@@ -93,7 +93,7 @@ public class UserInfoClient {
 
     /**
      * Validation seam for a signed userinfo response (OIDC Core §5.3.2,
-     * {@code userinfo_signed_response_alg}, M3). The relying party supplies the implementation that
+     * {@code userinfo_signed_response_alg}). The relying party supplies the implementation that
      * runs the signed JWT through the existing token-validation pipeline (signature via JWKS,
      * {@code iss}, {@code aud}) and returns the normalized claims. Keeping it a seam lets the transport
      * support the signed path without coupling to the validation module or changing the wiring of
@@ -179,7 +179,7 @@ public class UserInfoClient {
 
     /**
      * Fetches the userinfo document, supporting both a plain JSON response and a signed JWT response
-     * (OIDC Core §5.3.2, {@code userinfo_signed_response_alg}, M3).
+     * (OIDC Core §5.3.2, {@code userinfo_signed_response_alg}).
      * <p>
      * The request advertises {@code Accept: application/json, application/jwt}, and the response is
      * accepted in exactly those two forms. When every {@code Content-Type} line carries

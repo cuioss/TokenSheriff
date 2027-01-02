@@ -51,7 +51,7 @@ import java.util.function.Function;
 /**
  * Thin transport wrapper for the OAuth 2.0 back-channel token endpoint.
  * <p>
- * The client composes the commons-blessed cui-http {@link HttpHandler} (design fork 1) to perform
+ * The client composes the commons-blessed cui-http {@link HttpHandler} to perform
  * the authenticated, form-encoded {@code POST} to the token endpoint over TLS, then normalizes the
  * JSON response into a {@link TokenResponse}. The request goes through {@code BackChannelHttp}, which
  * applies the egress policy, the timeouts and the size bound of the answer. The client authentication a

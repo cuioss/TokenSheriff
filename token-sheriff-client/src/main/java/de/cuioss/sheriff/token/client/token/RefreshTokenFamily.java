@@ -58,7 +58,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * @since 1.0
  * @author Oliver Wolff
- * @see <a href="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-security-topics">OAuth 2.0 Security BCP §4.13</a>
+ * @see <a href="https://www.rfc-editor.org/rfc/rfc9700#section-4.14.2">RFC 9700 §4.14.2 - Refresh Token Protection, Recommendations</a>
  */
 public class RefreshTokenFamily {
 

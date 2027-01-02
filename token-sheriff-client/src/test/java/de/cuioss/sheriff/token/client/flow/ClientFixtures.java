@@ -22,6 +22,15 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import de.cuioss.test.generator.Generators;
+import mockwebserver3.RecordedRequest;
+
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * The one issuer of the client tests: the configuration, the provider document and the tokens of a test
@@ -86,6 +95,18 @@ public final class ClientFixtures {
                 + "&client_id=" + GOLDEN_CLIENT_ID
                 + "&code_challenge=" + context.pkceChallenge().codeChallenge()
                 + "&response_mode=form_post";
+    }
+
+    /**
+     * @param request a recorded request with a form body
+     * @return the decoded form parameters, every value of a name in the order it was sent
+     */
+    public static Map<String, List<String>> formParameters(RecordedRequest request) {
+        return Arrays.stream(Objects.requireNonNull(request.getBody(), "the request has a body").utf8().split("&"))
+                .map(pair -> pair.split("=", 2))
+                .collect(Collectors.groupingBy(pair -> URLDecoder.decode(pair[0], StandardCharsets.UTF_8),
+                        Collectors.mapping(pair -> URLDecoder.decode(pair[1], StandardCharsets.UTF_8),
+                                Collectors.toList())));
     }
 
     /** @return a generated access token of {@link #ISSUER} */

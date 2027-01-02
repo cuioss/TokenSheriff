@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.flow.NearMiss;
 import de.cuioss.sheriff.token.client.internal.AccessTokenHash;
 import de.cuioss.sheriff.token.client.internal.ClientLogMessages;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
@@ -118,6 +119,20 @@ class IdTokenValidationBridgeTest {
         var thrown = assertThrows(ClientProtocolException.class,
                 () -> bridge.validateIdToken(rawToken, expectedNonce));
         assertNotNull(thrown.getMessage(), "the fail-closed rejection must carry a message");
+    }
+
+    @ParameterizedTest
+    @EnumSource(NearMiss.class)
+    @DisplayName("Should reject a nonce that differs in the case of one letter or by a trailing space")
+    void shouldRejectNearMissOfNonce(NearMiss nearMiss) {
+        String expectedNonce = Generators.letterStrings(20, 40).next();
+        holder.withClaim(NONCE_CLAIM, ClaimValue.forPlainString(nearMiss.of(expectedNonce)));
+        String rawToken = holder.getRawToken();
+
+        var thrown = assertThrows(ClientProtocolException.class,
+                () -> bridge.validateIdToken(rawToken, expectedNonce));
+
+        assertTrue(thrown.getMessage().contains("nonce"), "the nonce is compared exactly: " + thrown.getMessage());
     }
 
     @Test

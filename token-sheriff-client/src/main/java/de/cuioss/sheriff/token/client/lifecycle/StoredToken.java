@@ -229,13 +229,14 @@ public record StoredToken(String accessToken, @Nullable String refreshToken, @Nu
     /**
      * Renders the bundle without exposing live token material: the access, refresh, and ID tokens are
      * redacted so a stray {@code toString()} — a log statement, an exception message, or a debugger
-     * dump — never leaks a usable credential (H8). Only credential presence and the non-secret fields
+     * dump — never leaks a usable credential. Only credential presence and the non-secret fields
      * are shown.
      * <p>
      * The bound {@code subject} is not a credential, so it is not redacted; it <em>is</em>
-     * session-identifying, so it is rendered as a stable, non-reversible correlation hash rather than
-     * the raw principal. Two renderings of the same session therefore still correlate without the
-     * principal ever appearing in plain text.
+     * session-identifying, so it is rendered as a stable correlation value, 32 bits of its SHA-256
+     * digest, rather than the raw principal. Two renderings of the same session therefore still correlate
+     * without the principal appearing in plain text. The digest is unkeyed, so whoever can guess a
+     * principal can confirm it; the value is no anonymisation.
      *
      * @return a redacted string representation carrying no live token material and no plain principal
      */

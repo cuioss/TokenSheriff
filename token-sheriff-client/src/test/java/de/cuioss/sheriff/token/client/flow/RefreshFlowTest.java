@@ -296,7 +296,9 @@ class RefreshFlowTest {
         var metadata = metadata(uriBuilder);
         String presented = Generators.letterStrings(20, 40).next();
 
-        assertThrows(TransportException.class, () -> flow.refresh(metadata, presented));
+        var refusal = assertThrows(TransportException.class, () -> flow.refresh(metadata, presented));
+
+        assertEquals("Token endpoint rejected the presented credential with HTTP 400 (RFC 6749 §5.2 'invalid_grant')", refusal.getMessage());
     }
 
     @Test

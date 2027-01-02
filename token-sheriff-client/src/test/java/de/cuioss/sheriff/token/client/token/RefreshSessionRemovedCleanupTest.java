@@ -15,8 +15,6 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
-import de.cuioss.sheriff.token.client.auth.ClientAuthentication;
-import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.RevocationClient;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
@@ -36,9 +34,6 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -102,7 +97,7 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
     @DisplayName("Revocation client throws unchecked after a rotating refresh: returns empty, the session stays cleared")
     void failingRevocationAfterRotatingRefreshReturnsEmpty() {
         var revokeFailure = new IllegalStateException(secret);
-        var failingClient = new FailingRevocationClient(config, revokeFailure);
+        var failingClient = new ThrowingRevocationClient(config, revokeFailure);
         TokenLifecycleManager manager = managerHolding(ScriptedTokenStore.removingBeforeApply(null));
         respondRotating(successor);
 
@@ -112,7 +107,7 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
 
         assertAll(
                 () -> assertTrue(refreshed.isEmpty(), "a terminated session yields no refreshed bundle"),
-                () -> assertTrue(failingClient.attempted(successor), "the successor revocation was attempted"),
+                () -> assertTrue(failingClient.revoked(successor), "the successor revocation was attempted"),
                 () -> assertTrue(manager.get(session).isEmpty(), "the clear still ran after the failed revocation"));
         assertCleanupFailureLoggedSafely(revokeFailure);
     }
@@ -121,7 +116,7 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
     @DisplayName("Revocation client throws unchecked after a non-rotating refresh: returns empty")
     void failingRevocationAfterNonRotatingRefreshReturnsEmpty() {
         var revokeFailure = new IllegalStateException(secret);
-        var failingClient = new FailingRevocationClient(config, revokeFailure);
+        var failingClient = new ThrowingRevocationClient(config, revokeFailure);
         TokenLifecycleManager manager = managerHolding(ScriptedTokenStore.removingBeforeApply(null));
         respondRotating(null);
 
@@ -131,7 +126,7 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
 
         assertAll(
                 () -> assertTrue(refreshed.isEmpty(), "a terminated session yields no refreshed bundle"),
-                () -> assertTrue(failingClient.attempted(presented), "the still-live presented token revocation was attempted"));
+                () -> assertTrue(failingClient.revoked(presented), "the still-live presented token revocation was attempted"));
         assertCleanupFailureLoggedSafely(revokeFailure);
     }
 
@@ -139,7 +134,7 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
     @DisplayName("Revocation client throws a TransportException carrying a secret: only its class name is logged")
     void transportFailureOfRevocationLogsClassNameOnly() {
         var transportFailure = new TransportException(secret);
-        var failingClient = new FailingRevocationClient(config, transportFailure);
+        var failingClient = new ThrowingRevocationClient(config, transportFailure);
         TokenLifecycleManager manager = managerHolding(ScriptedTokenStore.removingBeforeApply(null));
         respondRotating(successor);
 
@@ -149,7 +144,7 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
 
         assertAll(
                 () -> assertTrue(refreshed.isEmpty(), "a terminated session yields no refreshed bundle"),
-                () -> assertTrue(failingClient.attempted(successor), "the successor revocation was attempted"),
+                () -> assertTrue(failingClient.revoked(successor), "the successor revocation was attempted"),
                 () -> assertTrue(manager.get(session).isEmpty(), "the clear still ran after the failed revocation"));
         assertCleanupFailureLoggedSafely(transportFailure);
     }
@@ -241,29 +236,6 @@ class RefreshSessionRemovedCleanupTest extends RefreshDispositionTestSupport {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted while waiting for the joining caller", interrupted);
-        }
-    }
-
-    /** An overriding revocation client that records the attempt and throws {@code failure}. */
-    private static final class FailingRevocationClient extends RevocationClient {
-
-        private final List<String> attemptedTokens = Collections.synchronizedList(new ArrayList<>());
-        private final RuntimeException failure;
-
-        FailingRevocationClient(ClientConfiguration configuration, RuntimeException failure) {
-            super(configuration);
-            this.failure = failure;
-        }
-
-        @Override
-        public void revoke(String revocationEndpoint, String token, String tokenTypeHint,
-                ClientAuthentication clientAuthentication) {
-            attemptedTokens.add(token);
-            throw failure;
-        }
-
-        boolean attempted(String token) {
-            return attemptedTokens.contains(token);
         }
     }
 }

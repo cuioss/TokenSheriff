@@ -153,8 +153,11 @@ class StepUpResultVerifierStoredSessionTest {
             var verifier = verifierWithSkew(Duration.ofSeconds(Generators.integers(1, 600).next()));
             var challenge = new StepUpChallenge(null, maxAge);
 
-            assertThrows(ClientProtocolException.class, () -> verifier.verifyStoredSession(challenge, ACR, null),
+            var refusal = assertThrows(ClientProtocolException.class,
+                    () -> verifier.verifyStoredSession(challenge, ACR, null),
                     "a skew allowance never substitutes for a missing auth_time");
+
+            assertEquals("stored session carries no 'auth_time'; freshness cannot be verified", refusal.getMessage());
         }
 
         @Test

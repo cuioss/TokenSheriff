@@ -138,7 +138,7 @@ public class StepUpChallengeParser {
             LOGGER.debug("Ignoring step-up challenge without acr_values or max_age");
             return Optional.empty();
         }
-        // Fail closed (CLIENT-12 / H1): a constraint that is present and cannot be read is never dropped.
+        // Fail closed (CLIENT-12): a constraint that is present and cannot be read is never dropped.
         // Without it the challenge would ask for less than the resource server did, and an authentication
         // that is too old or too weak would satisfy it.
         if (acrValues != null && acrValues.isBlank()) {

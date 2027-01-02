@@ -18,6 +18,8 @@ package de.cuioss.sheriff.token.client.token;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.flow.RefreshFlow;
+import de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore;
+import de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler;
 import de.cuioss.sheriff.token.client.lifecycle.StoredToken;
 import de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager;
 import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
@@ -49,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Wired reuse-detection / revoke-on-reuse / single-flight / ID-token-consistency contract for the
- * lifecycle refresh path ({@code CLIENT-5} / {@code CLIENT-29}, OIDC Core §12.2).
+ * lifecycle refresh path ({@code CLIENT-22} / {@code CLIENT-29}, OIDC Core §12.2).
  * <p>
  * Where {@link RotationReuseDetectionTest} pins the {@link RefreshTokenFamily} primitive in
  * isolation, this test drives {@link TokenLifecycleManager#refresh} end to end over the real
@@ -146,9 +148,9 @@ class RefreshAdversarialTest extends RefreshTestSupport {
                 "a best-effort revocation failure must not mask the reuse signal to the caller");
 
         assertAll("fail-closed despite revocation failure",
-                () -> assertTrue(revocationClient.attempted(rt1),
+                () -> assertTrue(revocationClient.revoked(rt1),
                         "the RFC 7009 revocation of the reused token was attempted"),
-                () -> assertTrue(revocationClient.attempted(replaySuccessor),
+                () -> assertTrue(revocationClient.revoked(replaySuccessor),
                         "the two revocations are independent: the first one throwing must not skip the"
                                 + " successor, or a live credential would be left behind"),
                 () -> assertTrue(manager.get(session).isEmpty(),
@@ -161,7 +163,8 @@ class RefreshAdversarialTest extends RefreshTestSupport {
         ClientConfiguration config = config();
         ProviderMetadata metadata = metadata(uriBuilder);
         RefreshFlow flow = refreshFlow(config);
-        var revocationClient = new UncheckedThrowingRevocationClient(config);
+        var revocationClient = new ThrowingRevocationClient(config,
+                new IllegalStateException("simulated unchecked revocation-client failure"));
         TokenLifecycleManager manager = manager();
         String session = Generators.letterStrings(10, 20).next();
         String rt1 = Generators.letterStrings(20, 40).next();
@@ -187,7 +190,7 @@ class RefreshAdversarialTest extends RefreshTestSupport {
                 "an unchecked revocation-client failure is not swallowed like a transport failure and propagates");
 
         assertAll("fail-closed despite an unchecked revocation failure",
-                () -> assertTrue(revocationClient.attempted(rt1),
+                () -> assertTrue(revocationClient.revoked(rt1),
                         "the RFC 7009 revocation of the reused token was attempted"),
                 () -> assertTrue(manager.get(session).isEmpty(),
                         "the store is cleared fail-closed even when revocation throws outside the narrowed catch"));
@@ -218,24 +221,31 @@ class RefreshAdversarialTest extends RefreshTestSupport {
         ProviderMetadata metadata = metadata(uriBuilder);
         RefreshFlow flow = refreshFlow(config);
         var revocationClient = new RecordingRevocationClient(config);
-        TokenLifecycleManager manager = manager();
+        // The endpoint answers only once every other caller holds the leading caller's future. The join hook
+        // announces that at the only point where it is a fact: a signal given before refresh() is called
+        // would let a paused caller arrive after the first refresh has ended and start a second one.
+        CountDownLatch allJoined = new CountDownLatch(SINGLE_FLIGHT_THREADS - 1);
+        TokenLifecycleManager manager = new TokenLifecycleManager(new InMemoryTokenStore(),
+                new RefreshScheduler()) {
+            @Override
+            protected void onSingleFlightJoin(String sessionId) {
+                allJoined.countDown();
+            }
+        };
         String session = Generators.letterStrings(10, 20).next();
         String rt1 = Generators.letterStrings(20, 40).next();
         String rt2 = Generators.letterStrings(20, 40).next();
         manager.store(session, bearerBundle(rt1, null));
 
-        CountDownLatch allStarted = new CountDownLatch(SINGLE_FLIGHT_THREADS);
         getModuleDispatcher().respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), rt2, null, 300));
-        getModuleDispatcher().blockUntil(allStarted);
+        getModuleDispatcher().blockUntil(allJoined);
 
         ExecutorService pool = Executors.newFixedThreadPool(SINGLE_FLIGHT_THREADS);
         List<Future<Optional<StoredToken>>> futures = new ArrayList<>();
         try {
             for (int i = 0; i < SINGLE_FLIGHT_THREADS; i++) {
-                futures.add(pool.submit(() -> {
-                    allStarted.countDown();
-                    return manager.refresh(session, metadata, flow, revocationClient, idBridge, clientAuth(config));
-                }));
+                futures.add(pool.submit(() -> manager.refresh(session, metadata, flow, revocationClient, idBridge,
+                        clientAuth(config))));
             }
             for (Future<Optional<StoredToken>> future : futures) {
                 Optional<StoredToken> result = future.get(10, TimeUnit.SECONDS);

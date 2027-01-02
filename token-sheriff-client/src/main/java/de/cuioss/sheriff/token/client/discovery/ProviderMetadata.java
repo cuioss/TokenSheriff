@@ -208,7 +208,7 @@ public class ProviderMetadata {
      * elements removed. DSL-JSON maps a {@code null} element in
      * {@code token_endpoint_auth_methods_supported} to a {@code null} list entry; returning a
      * null-element-free list lets consumers copy it into a {@link java.util.Set} without a
-     * {@link NullPointerException} (L6).
+     * {@link NullPointerException}.
      *
      * @return the advertised auth methods, never {@code null} and never containing {@code null}
      *         elements (empty when the AS omitted the field)

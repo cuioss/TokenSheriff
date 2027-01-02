@@ -249,25 +249,30 @@
                      cannot see a single-class refresh-path regression.
 
                      The numbers below are stated so the next reader can RE-DERIVE them rather than trust
-                     them. Measured 2026-12-14 from token-sheriff-client/target/site/jacoco/jacoco.xml after
-                     a `clean verify -pl token-sheriff-client -am` on this branch with every test enabled
-                     (build log maven-2026-12-14-230943.log, 5771 tests). Bundle counters:
-                       INSTRUCTION 15635 covered / 16109 total = 0.9706
-                       BRANCH       1543 covered /  1667 total = 0.9256
+                     them. Measured 2027-01-01 from token-sheriff-client/target/site/jacoco/jacoco.xml after
+                     a `clean verify -pl token-sheriff-client,token-sheriff-session -am` with every test
+                     enabled. Bundle counters:
+                       INSTRUCTION 19686 covered / 20140 total = 0.9775
+                       BRANCH       2123 covered /  2258 total = 0.9402
                      Slack is how much COVERED code may vanish before the bundle floor is breached,
                      i.e. covered - ceil(floor x total):
-                       INSTRUCTION 15635 - ceil(0.80 x 16109) = 15635 - 12888 = 2747 covered instructions
-                       BRANCH       1543 - ceil(0.80 x  1667) =  1543 -  1334 =  209 covered branches
+                       INSTRUCTION 19686 - ceil(0.80 x 20140) = 19686 - 16112 = 3574 covered instructions
+                       BRANCH       2123 - ceil(0.80 x  2258) =  2123 -  1807 =  316 covered branches
                      Re-measure both lines whenever this comment is touched; they are a snapshot, not a
                      constant, and the floors must be re-read from the parent rather than copied from here.
 
-                     The 15 classes listed below hold 1515 covered instructions and 167 covered branches
-                     between them (same report). So a TOTAL refresh-path wipeout passes the bundle rule on
-                     BOTH limits (167 < 209 branches, 1515 < 2747 instructions) — the bundle has grown faster
-                     than the refresh path, so the per-class rule is now the only gate that sees even a total
-                     wipeout. The SINGLE-CLASS case is the sharper one: flow.RefreshFlow alone carries 411
-                     covered instructions and 49 of its 50 branches. 411 < 2747 and 49 < 209, so deleting
-                     every test that covers RefreshFlow passes the inherited bundle gate SILENTLY on BOTH limits. The blind spot is granularity, not threshold — hence a per-class rule scoped to the refresh-path classes listed below. Note on flow.CredentialRejectedException: it measures 4 INSTRUCTION and 0 BRANCH, so its BRANCH limit cannot bind — the same all-zero reasoning used below to exclude RedeemedRefreshFailure. Its INSTRUCTION limit does bind, so the entry is thin but not vacuous. Only a negative control shows that; a green build never can.
+                     The classes listed below hold 3329 covered instructions and 324 covered branches
+                     between them (same report). The bundle rule would see a TOTAL refresh-path wipeout by
+                     its branch limit alone, and by 8 branches (324 > 316; 3329 < 3574 instructions). The
+                     SINGLE-CLASS case is the one it cannot see: lifecycle.TokenLifecycleManager, the largest
+                     class listed, carries 1277 covered instructions and 97 covered branches. 1277 < 3574 and
+                     97 < 316, so deleting every test that covers it passes the inherited bundle gate SILENTLY
+                     on BOTH limits. The blind spot is granularity, not threshold — hence a per-class rule
+                     scoped to the refresh-path classes listed below. Note on flow.CredentialRejectedException:
+                     it measures 4 INSTRUCTION and 0 BRANCH, so its BRANCH limit cannot bind — the same
+                     all-zero reasoning used below to exclude RedeemedRefreshFailure. Its INSTRUCTION limit
+                     does bind, so the entry is thin but not vacuous. Only a negative control shows that; a
+                     green build never can.
                      token.RefreshTokenFamilyRevokedException has the same shape (no branch in any of its
                      members, so only INSTRUCTION binds); its negative control — its dedicated tests
                      disabled, `clean verify` — went RED naming it at 0.76 < 0.90 instructions.
@@ -286,6 +291,13 @@
                      exclusion removes the tests that name it, not every test that executes it. With the
                      tests restored the same `clean verify` went green (maven-2026-12-14-230943.log); that
                      run's jacoco.xml reports 26 of 26 branches and 254 of 254 instructions for the class.
+
+                     lifecycle.TokenLifecycleManager, lifecycle.StoredToken, lifecycle.RevocationClient and
+                     lifecycle.RefreshDisposition.WriteOutcome have one negative control together:
+                     `clean verify -pl token-sheriff-client -am -DskipITs=true` with every test class
+                     excluded that names one of the four or RefreshTestSupport. It went RED naming each of the
+                     four at 0.00 branches and 0.00 instructions (build log maven-2027-01-02-003957.log). With
+                     the tests restored the same gate went green (maven-2027-01-01-233244.log).
 
                      Why the include entries are dotted FQCNs: jacoco matches an element=CLASS rule against
                      JavaNames.getQualifiedClassName(vmName), i.e. the DOTTED name (nested classes render as
@@ -323,32 +335,33 @@
                      public production API purely to feed a build gate; and pattern-derived entries such
                      as `..flow.Refresh*` / `..flow.Redeemed*`, which are incomplete — they miss
                      token.RotationResult, token.RefreshTokenFamily, lifecycle.RefreshScheduler,
-                     lifecycle.InMemoryTokenStore and lifecycle.RefreshDisposition, all of which are on the
-                     refresh path but named and packaged outside that shape. Fifteen explicit dotted FQCNs,
-                     no wildcards.
+                     lifecycle.InMemoryTokenStore, lifecycle.TokenLifecycleManager, lifecycle.StoredToken and
+                     lifecycle.RevocationClient, all of which are on the refresh path but named outside
+                     that shape. Explicit dotted FQCNs, no wildcards.
 
-                     Why token.TokenErrorResponse is deliberately NOT in the list, even though the
-                     credential-rejected classification parses through it: adding it would make "Token"
-                     a guarded first camel-word in the token package, and leg (b) of the guard would
-                     then demand flow.TokenEndpointClient, token.TokenResponse and
-                     lifecycle.TokenLifecycleManager here as well — three large classes pulled under
-                     BRANCH >= 0.80 / INSTRUCTION >= 0.90 as a side effect of a four-line DTO. The
-                     classification decision the gate cares about lives in flow.RefreshFailureClassification
-                     and flow.CredentialRejectedException, both of which ARE listed.
+                     Why four Token* classes are deliberately NOT in the list: lifecycle.TokenLifecycleManager
+                     makes "Token" a guarded first camel-word, so leg (b) of the guard would also demand
+                     flow.TokenEndpointClient, token.TokenResponse, token.TokenErrorResponse and
+                     token.TokenValidationBridge. Every grant uses them and none of them decides what a
+                     refresh means for the session. RefreshPathCoverageGuardTest names them, each with its
+                     reason, in its exemption map NOT_REFRESH_PATH; a new Token* class is not in that map and
+                     fails the build until it is listed here or exempted there.
 
                      A hand-maintained list is only safe because it is guarded.
-                     RefreshPathCoverageGuardTest fails the build on BOTH drift directions: (a) an INERT
+                     RefreshPathCoverageGuardTest fails the build on both drift directions and on a stale exemption: (a) an INERT
                      entry — a listed FQCN that binds to no class, i.e. the misspelling case above that
                      jacoco itself reports as a silent green; and (b) a MISSING sibling — a refresh-path
-                     class that exists but was never added here. An edit to this block therefore can no
+                     class that exists but was never added here; and (c) an exemption that names no class, a
+                     listed class, or one leg (b) would not demand. An edit to this block therefore can no
                      longer silently produce a false green.
 
                      Accepted residual risk: leg (b) demands a class only when its package is one of the
                      guarded packages AND its first camel-case word is one the list already uses. A
                      refresh-path class therefore escapes leg (b) as soon as EITHER condition fails on
                      its own — an unmatched name inside a guarded package escapes just as surely as a
-                     matched name outside the guarded packages — and must be added here by hand. Leg (a)
-                     is unaffected — it catches every inert entry. -->
+                     matched name outside the guarded packages — and must be added here by hand. So does a
+                     nested class, which leg (b) does not judge; lifecycle.RefreshDisposition.WriteOutcome is
+                     listed by hand for that reason. Leg (a) is unaffected — it catches every inert entry. -->
                 <executions>
                     <execution>
                         <id>refresh-path-coverage-check</id>
@@ -373,9 +386,13 @@
                                         <include>de.cuioss.sheriff.token.client.token.RotationResult</include>
                                         <include>de.cuioss.sheriff.token.client.token.RefreshTokenFamily</include>
                                         <include>de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.TokenLifecycleManager</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.StoredToken</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.RevocationClient</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.RefreshScheduler</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.InMemoryTokenStore</include>
                                         <include>de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition</include>
+                                        <include>de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition.WriteOutcome</include>
                                     </includes>
                                     <limits>
                                         <limit>

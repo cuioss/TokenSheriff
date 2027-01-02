@@ -22,6 +22,7 @@ import de.cuioss.http.security.database.OWASPTop10AttackDatabase;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.token.UserInfoClient;
+import de.cuioss.sheriff.token.client.token.UserInfoResponse;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -45,19 +46,16 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Hardening sweep — drives the full {@code http.security} attack corpora through the userinfo
- * <em>retrieval</em> parsing path and asserts it fails closed ({@code CLIENT-25}, {@code CLIENT-29}) —
- * deliverable 10.
+ * Hardening sweep — drives the {@code http.security} attack corpora through the members of a userinfo
+ * answer and asserts that each payload stays inert ({@code CLIENT-25}, {@code CLIENT-29}).
  * <p>
- * Every adversarial userinfo response — injection, traversal, encoding-evasion, oversized — is
- * rejected by {@link UserInfoClient}: it never yields a trusted {@code UserInfoResponse}, but raises a
- * {@link TransportException}. Identity is never taken from an unvalidated response; the retrieval path
- * treats the body as untrusted until proven well-formed.
+ * A payload that is no JSON is refused before any member is read, so each one is embedded as a JSON
+ * string in an otherwise valid answer. {@link UserInfoClient} then stores it exactly as it was sent.
  */
 @EnableTestLogger
 @EnableGeneratorController
 @EnableMockWebServer
-@DisplayName("Retrieval-parsing fail-closed against http.security attack corpora")
+@DisplayName("Userinfo answers carrying http.security attack payloads")
 class RetrievalParsingAttackDatabaseTest {
 
     /** The secret of every fixture that names a shared-secret method; its value plays no part. */
@@ -68,23 +66,35 @@ class RetrievalParsingAttackDatabaseTest {
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an OWASP Top 10 attack payload served as a userinfo response body")
-    void rejectsOwaspAttackBodies(AttackTestCase testCase, URIBuilder uriBuilder) {
-        assertRetrievalFailsClosed(testCase.attackString(), uriBuilder);
+    @DisplayName("Should read an OWASP Top 10 payload in a userinfo response as inert text")
+    void containsOwaspPayloads(AttackTestCase testCase, URIBuilder uriBuilder) {
+        assertPayloadContained(testCase.attackString(), uriBuilder);
     }
 
     @ParameterizedTest
     @ArgumentsSource(ApacheCVEAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an Apache CVE attack payload served as a userinfo response body")
-    void rejectsApacheCveAttackBodies(AttackTestCase testCase, URIBuilder uriBuilder) {
-        assertRetrievalFailsClosed(testCase.attackString(), uriBuilder);
+    @DisplayName("Should read an Apache CVE payload in a userinfo response as inert text")
+    void containsApacheCvePayloads(AttackTestCase testCase, URIBuilder uriBuilder) {
+        assertPayloadContained(testCase.attackString(), uriBuilder);
     }
 
     @ParameterizedTest
     @ArgumentsSource(ModSecurityCRSAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject a ModSecurity CRS attack payload served as a userinfo response body")
-    void rejectsModSecurityAttackBodies(AttackTestCase testCase, URIBuilder uriBuilder) {
-        assertRetrievalFailsClosed(testCase.attackString(), uriBuilder);
+    @DisplayName("Should read a ModSecurity CRS payload in a userinfo response as inert text")
+    void containsModSecurityPayloads(AttackTestCase testCase, URIBuilder uriBuilder) {
+        assertPayloadContained(testCase.attackString(), uriBuilder);
+    }
+
+    @Test
+    @DisplayName("Should refuse a body that is no JSON before it is read as a userinfo response")
+    void shouldRefuseABodyThatIsNoJson(URIBuilder uriBuilder) {
+        moduleDispatcher.serve("<script>" + Generators.letterStrings(5, 20).next() + "</script>");
+        String userInfoEndpoint = userInfoEndpoint(uriBuilder);
+
+        var refusal = assertThrows(TransportException.class, () -> fetch(userInfoEndpoint));
+
+        assertTrue(refusal.getMessage().startsWith("Failed to parse userinfo endpoint response: not valid JSON"),
+                "the refusal names its reason, but was: " + refusal.getMessage());
     }
 
     @Test
@@ -108,15 +118,30 @@ class RetrievalParsingAttackDatabaseTest {
                         "failure must name the setting, but was: " + failure.getMessage()));
     }
 
-    private void assertRetrievalFailsClosed(String attackBody, URIBuilder uriBuilder) {
-        moduleDispatcher.serve(attackBody);
-        var client = new UserInfoClient(config());
-        String userInfoEndpoint = uriBuilder.addPathSegment("userinfo").buildAsString();
-        String accessToken = Generators.letterStrings(20, 40).next();
+    /**
+     * Places the payload in the members of a userinfo answer that is valid apart from it. The identity
+     * values are stored as they were sent, and as the {@code email_verified} a payload verifies nothing.
+     */
+    private void assertPayloadContained(String payload, URIBuilder uriBuilder) {
+        String value = AttackPayloads.asJsonString(payload);
+        moduleDispatcher.serve("{\"sub\":" + value + ",\"name\":" + value + ",\"email\":" + value
+                + ",\"email_verified\":" + value + "}");
 
-        assertThrows(TransportException.class,
-                () -> client.fetchUserInfo(userInfoEndpoint, accessToken),
-                "an adversarial userinfo response body must never yield a trusted userinfo document");
+        UserInfoResponse userInfo = fetch(userInfoEndpoint(uriBuilder));
+
+        assertAll("payload " + payload,
+                () -> assertEquals(Optional.of(payload), userInfo.getSub(), "the subject is stored as it was sent"),
+                () -> assertEquals(Optional.of(payload), userInfo.getName(), "the name is stored as it was sent"),
+                () -> assertEquals(Optional.of(payload), userInfo.getEmail(), "the address is stored as it was sent"),
+                () -> assertFalse(userInfo.isEmailVerified(), "a payload never verifies an address"));
+    }
+
+    private static UserInfoResponse fetch(String userInfoEndpoint) {
+        return new UserInfoClient(config()).fetchUserInfo(userInfoEndpoint, Generators.letterStrings(20, 40).next());
+    }
+
+    private static String userInfoEndpoint(URIBuilder uriBuilder) {
+        return uriBuilder.addPathSegment("userinfo").buildAsString();
     }
 
     private static ClientConfiguration config() {
@@ -130,8 +155,7 @@ class RetrievalParsingAttackDatabaseTest {
     }
 
     /**
-     * Serves a configurable body at the userinfo endpoint with HTTP 200, so the parser — not the HTTP
-     * status — is what must reject the adversarial payload.
+     * Serves a configurable body at the userinfo endpoint with HTTP 200.
      */
     static final class AttackUserInfoDispatcher implements ModuleDispatcherElement {
 

@@ -169,7 +169,7 @@ String grantedScope, ScopeDelta scopeDelta) {
     /**
      * Renders the result without exposing live token material: the validated access token, the
      * refresh token, and the refreshed ID token are redacted so a stray {@code toString()} — a log
-     * statement, an exception message, or a debugger dump — never leaks a usable credential (H8). Only
+     * statement, an exception message, or a debugger dump — never leaks a usable credential. Only
      * credential presence and the non-secret fields are shown. {@code grantedScope} and
      * {@code scopeDelta} are authorization metadata rather than credentials, so both are rendered in
      * full — they are what makes a grant delta diagnosable from a log line.
