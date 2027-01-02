@@ -277,6 +277,9 @@ public class BearerTokenResult implements Serializable {
      * check of {@link BearerToken} and {@code @BearerAuth} does not cover in every case - the method does not
      * throw: it returns 500 (Internal Server Error) with a generic body and no {@code WWW-Authenticate} header,
      * and logs the misconfiguration once at ERROR ({@code TokenSheriff_Q-201}).
+     * <p>
+     * The response is built by the JAX-RS implementation of the application. In an application without a REST stack
+     * there is none, and every call ends in the exception of {@code jakarta.ws.rs.ext.RuntimeDelegate}.
      *
      * @return Response object with appropriate HTTP status code, headers, and body
      * @throws IllegalStateException if called on a successfully authorized token

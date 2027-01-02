@@ -117,7 +117,7 @@ For details on the MicroProfile JWT compatibility layer, see xref:../doc/validat
 [#bearer-auth-declarative-security]
 ==== Declarative Security with @BearerAuth (Recommended)
 
-The `@BearerAuth` interceptor provides declarative security for JAX-RS endpoints with automatic error responses:
+The `@BearerAuth` interceptor provides declarative security for JAX-RS endpoints with automatic error responses. What it does in an application without a REST stack is stated under xref:token-sheriff-validation-quarkus/README.adoc#_compatibility[Compatibility] of the runtime module:
 
 [source,java]
 ----

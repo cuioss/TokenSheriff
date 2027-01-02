@@ -92,10 +92,18 @@ class NoRestStackBootTest {
         Path jar = build(classes, model);
 
         Path log = directory.resolve("application.log");
-        Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar",
-                jar.toString()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        boolean ended = process.waitFor(START_LIMIT_SECONDS, TimeUnit.SECONDS);
-        process.destroyForcibly().waitFor();
+        ProcessBuilder start = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar", jar.toString()).directory(directory.toFile()).redirectErrorStream(true)
+                .redirectOutput(log.toFile());
+        // Both would override the configuration the application is built with
+        start.environment().keySet().removeIf(name -> name.startsWith("QUARKUS_") || name.startsWith("SHERIFF_"));
+        Process process = start.start();
+        boolean ended;
+        try {
+            ended = process.waitFor(START_LIMIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            process.destroyForcibly().waitFor();
+        }
         output = Files.readString(log);
         assertTrue(ended, () -> "the application must end by itself, but wrote: " + output);
         exitCode = process.exitValue();
@@ -128,10 +136,18 @@ class NoRestStackBootTest {
     @DisplayName("Should run a @BearerAuth method for a valid token only")
     void shouldProtectBearerAuthMethod() {
         assertAll(
-                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "without token 500 false"), output),
+                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "without token: 500, runs: 0"), output),
+                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "with altered token: 500, runs: 0"),
+                        output),
                 () -> assertTrue(output.contains("jakarta.ws.rs.ext.RuntimeDelegate"),
                         () -> "the refusal must fail for the missing JAX-RS implementation, but wrote: " + output),
-                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "with token 200 true"), output));
+                () -> assertTrue(output.contains(NoRestStackApplication.OUTCOME + "with token: 200, runs: 1"), output));
+    }
+
+    @Test
+    @DisplayName("Should refuse a @BearerAuth method where the request was not handed to CDI")
+    void shouldRefuseWithoutRequestContext() {
+        assertTrue(output.contains(NoRestStackApplication.OUTCOME + "with token on a plain route: 500, runs: 1"), output);
     }
 
     /** The class and resource directory of the application, as a build of the consumer leaves it. */

@@ -28,7 +28,6 @@ import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
-import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.IOException;
@@ -37,11 +36,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * An application of a consumer without a REST stack: it validates one token through the injected
- * {@link TokenValidator}, asks its health endpoint, calls its own Vert.x route in front of a {@link BearerAuth}
- * method without and with that token, writes one line for each outcome and ends.
+ * {@link TokenValidator}, asks its health endpoint, calls its own Vert.x routes in front of a {@link BearerAuth}
+ * method without a token, with an altered one and with the valid one, writes one line for each outcome and ends.
  */
 @QuarkusMain
 public class NoRestStackApplication implements QuarkusApplication {
@@ -53,18 +53,20 @@ public class NoRestStackApplication implements QuarkusApplication {
     public static final String OUTCOME = "outcome: ";
 
     private static final String GUARDED_PATH = "/guarded";
+    private static final String PLAIN_PATH = "/plain";
 
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
     private final TokenValidator validator;
     private final HttpServer server;
+    private final Guarded guarded;
     private final String token;
 
-    @Inject
-    public NoRestStackApplication(TokenValidator validator, HttpServer server,
+    NoRestStackApplication(TokenValidator validator, HttpServer server, Guarded guarded,
             @ConfigProperty(name = TOKEN) String token) {
         this.validator = validator;
         this.server = server;
+        this.guarded = guarded;
         this.token = token;
     }
 
@@ -73,11 +75,23 @@ public class NoRestStackApplication implements QuarkusApplication {
         report("validated " + validator.createAccessToken(AccessTokenRequest.of(token)).getSubject().orElseThrow());
         HttpResponse<String> health = call("/q/health", null);
         report("health " + health.statusCode());
-        HttpResponse<String> refused = call(GUARDED_PATH, null);
-        report("without token " + refused.statusCode() + " " + refused.body().contains(Guarded.ANSWER));
-        HttpResponse<String> accepted = call(GUARDED_PATH, token);
-        report("with token " + accepted.statusCode() + " " + accepted.body().contains(Guarded.ANSWER));
+        reportCall("without token", GUARDED_PATH, null);
+        reportCall("with altered token", GUARDED_PATH, alterSignature(token));
+        reportCall("with token", GUARDED_PATH, token);
+        reportCall("with token on a plain route", PLAIN_PATH, token);
         return 0;
+    }
+
+    /** Writes the status of the answer and how often the protected method has run since the start. */
+    private void reportCall(String name, String path, String bearer) throws IOException, InterruptedException {
+        int status = call(path, bearer).statusCode();
+        report(name + ": " + status + ", runs: " + guarded.runs());
+    }
+
+    /** Changes the first character of the signature, all of whose bits count. */
+    private static String alterSignature(String jws) {
+        int start = jws.lastIndexOf('.') + 1;
+        return jws.substring(0, start) + (jws.charAt(start) == 'A' ? 'B' : 'A') + jws.substring(start + 1);
     }
 
     private HttpResponse<String> call(String path, String bearer) throws IOException, InterruptedException {
@@ -100,29 +114,37 @@ public class NoRestStackApplication implements QuarkusApplication {
     @ApplicationScoped
     public static class Guarded {
 
-        static final String ANSWER = "guarded-answer";
+        private final AtomicInteger runs = new AtomicInteger();
 
         @BearerAuth
         public String answer() {
-            return ANSWER;
+            runs.incrementAndGet();
+            return "guarded";
+        }
+
+        int runs() {
+            return runs.get();
         }
     }
 
-    /** Hands the request to CDI, which a REST stack does for its resources, and calls the protected bean. */
+    /**
+     * Calls the protected bean from two Vert.x routes: one hands the request to CDI first, which a REST stack does
+     * for its resources, the other does not.
+     */
     @ApplicationScoped
     public static class Route {
 
         private final Guarded guarded;
         private final CurrentVertxRequest currentRequest;
 
-        @Inject
-        public Route(Guarded guarded, CurrentVertxRequest currentRequest) {
+        Route(Guarded guarded, CurrentVertxRequest currentRequest) {
             this.guarded = guarded;
             this.currentRequest = currentRequest;
         }
 
         void register(@Observes Router router) {
             router.get(GUARDED_PATH).blockingHandler(this::handle);
+            router.get(PLAIN_PATH).blockingHandler(context -> context.end(guarded.answer()));
         }
 
         private void handle(RoutingContext context) {
