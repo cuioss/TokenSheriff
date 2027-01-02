@@ -21,9 +21,10 @@ Owns `token-sheriff-session`, the BFF extension for Quarkus and the client exten
 | Plan | Status | Notes |
 |------|--------|-------|
 | PLAN-10-session-bff-client-extension | staged | Session module, BFF extension and client extension for Quarkus |
+| PLAN-16-bff-standalone-application-seams | running | Seams a standalone BFF application lacks, and the documentation by usage; from the operator, not from a finding |
 
 ## Sequencing and Surface Notes
 
-- One plan. It is the only plan of the epic whose surface holds main code of the BFF extension, its deployment module or `doc/bff/`; it is emitted on the operator's word only (`epic.md` § Watches).
-- It follows PLAN-01 and PLAN-02, because three of its deliverables finish in the BFF extension what those plans start.
+- Two plans, never side by side. They are the only plans of the epic whose surface holds main code of the BFF extension, its deployment module or `doc/bff/`; each is emitted on the operator's word only (`epic.md` § Watches).
+- PLAN-10 follows PLAN-01 and PLAN-02, because three of its deliverables finish in the BFF extension what those plans start.
 - PLAN-10 follows PLAN-01, PLAN-02.

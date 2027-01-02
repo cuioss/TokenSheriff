@@ -10,7 +10,7 @@ epic: quality-report-2026-12
 
 ## Shipped plans
 
-Nothing is open for PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12. Their tables are in `history.md` § "Choices of the plans that have shipped,
+Nothing is open for PLAN-01, 02, 04, 05, 06, 07, 09, 11, 12 and 15. Their tables are in `history.md` § "Choices of the plans that have shipped,
 moved on 2027-01-02"; what was chosen is in `landings/`.
 
 ## PLAN-03 build-benchmark-release

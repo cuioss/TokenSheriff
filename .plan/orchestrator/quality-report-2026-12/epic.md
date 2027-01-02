@@ -38,17 +38,19 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped; PLAN-15 runs, the other five are staged. A plan is one
+- 16 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 06, 07, 09, 11, 12 and 15 have shipped; PLAN-14 and PLAN-16 run, the other four are staged. A plan is one
   pull request for one topic of one artifact, and numbers its deliverables through all parts.
-- The five staged specs were read again on 2027-01-02 at `947c391b` where a cited file had changed. The section "Re-Grounding Notes" of a spec counts before its deliverables.
-- Order: PLAN-14 and PLAN-08 are free to start. PLAN-13 waits for PLAN-15 and shares 16 files with PLAN-10. PLAN-03 names whole source
+- The four staged specs were read again on 2027-01-02 at `16778015` where a cited file had changed. The section "Re-Grounding Notes" of a spec counts before its deliverables.
+- Order: PLAN-08 and PLAN-13 are free to start as soon as a slot is free. PLAN-13 shares 16 files with PLAN-10. PLAN-03 names whole source
   trees and is emitted beside another plan only on the operator's word. PLAN-10 is held (Watches).
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-08 70, PLAN-10 86, PLAN-13 52, PLAN-14 10. PLAN-06 (estimated 67) took 79, PLAN-09
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-08 70, PLAN-10 86, PLAN-13 55, PLAN-14 10. PLAN-06 (estimated 67) took 79, PLAN-09
   (estimated 81) took 91. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Order and sizes of the queue, replaced on 2027-01-02" — the order before PLAN-06 and PLAN-09 landed
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
-- PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
-  It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
+- PLAN-16 comes from no finding: seams a standalone BFF application lacks, on the operator's word of 2027-01-02. It shares most of its files
+  with PLAN-10 and never runs beside it. It is emitted on the operator's word only, as PLAN-10 is. Proposed order: before PLAN-10.
+- PLAN-10 and PLAN-16 are the only plans whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
+  PLAN-10 is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
   there.
 - BF-27 and SE-2 have the same cause in two modules; both are in PLAN-10 (parts D and I) under the one rule
   the operator decided on 2026-12-29: at most half of the total for one caller.
@@ -202,15 +204,37 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2027-01-02 — Answers of the operator to the run of PLAN-06: a key that names `alg` verifies that algorithm only (VC-6); the key is looked
   up on every cache hit (SA-2); RSA keys have at most 8192 and 32 bits (SD-2); a published private member is only reported (SA-9).
 - 2027-01-02 — Cleanup. 217 claims of the five staged specs are stamped at `947c391b`. Those that cite a changed file were read again; the
-  others keep their verdict. What #1121 and #1122 did or moved is in the notes of each spec. The remedy for the dead host ports is a
-  note of PLAN-03.
+  others keep their verdict. What #1121 and #1122 did or moved is in the notes of each spec. The remedy for the dead host ports
+  is in `AGENTS.md` since #1123.
 - 2027-01-02 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 34 issues, and the
   plans left change the modules that hold them) and on `jjwt` (97; alert 146 names no fixed version) stay. The stale sentence on "five
   refresh-path classes" in `AGENTS.md` is carried by PLAN-03, deliverable 21 (96). SC-2 and `SECURITY.md` were decided before.
 - 2027-01-02 — `handle-open`, answer of the operator on the gate gap of `TokenEndpointClient` (L3-1 of PLAN-09): into PLAN-13, as
   deliverable 8. With this every item of the run is put to the operator.
 
+- 2027-01-02 — The ledger landed as #1124 (`46ed5913`). #1123 (`81c47275`) had landed before it and corrected `AGENTS.md`: the sentence on
+  "five refresh-path classes" and the remedy for the dead host ports. Both notes of PLAN-03 are adjusted.
+- 2027-01-02 — PLAN-14 emitted beside PLAN-15, on the operator's word of the same day ("land and emit"). The two share no file.
+- 2027-01-02 — The operator: write a spec for the gaps that keep a project such as Audit Notary from being a standalone BFF server, after a
+  check of the other orchestrators. Nobody builds them: not this epic, not the three archived ones, not API Sheriff, not Audit Notary. Staged as
+  PLAN-16 and not folded into PLAN-10, which is near the size limit, is held, and bars new public API.
+- 2027-01-02 — The operator: the documentation belongs to the same task, rewritten from the start README on by the four usages (validate,
+  acquire, session, BFF), each linking to its plain or Quarkus module. Added to PLAN-16 as deliverable 6, which makes it six, unsplit on the
+  operator's word; the README of the BFF extension is a new document on that word.
+- 2027-01-02 — PLAN-15 landed as #1120 (`16778015`) with both deliverables. `landings/PLAN-15.md`. No finding of the report belonged to it.
+  The operator had accepted to its run that escaped member names are read as their plain form.
+- 2027-01-02 — The `glob` update, deliverable 3 of PLAN-14, landed on its own as #1125 (`accc1c96`) and closed alert 151. PLAN-14 is still running with
+  the other two. #1126 raised the organisation's workflows.
+- 2027-01-02 — Cleanup. 213 claims of PLAN-03, 08, 10 and 13 are stamped at `16778015`. PLAN-13 takes up the missing check for repeated members of the pushed
+  authorization answer and the texts on the hash; PLAN-08 the text of the digits limit. Three file surfaces added to PLAN-13, one to PLAN-08.
+- 2027-01-02 — `handle-open`, decided by the orchestrator above the threshold of 90: both leftovers above go into the two plans as notes (93: the same check and
+  the same record the plans already work on). The watches on Sonar (95; 34 issues, unchanged) and on `jjwt` (97; no fixed version) stay.
+
 ## Open Defects
+
+- L3-1 of PLAN-15 (`landings/PLAN-15.md`), minor: the validation module accepts a JWT header whose JSON is broken inside a member nobody reads. RFC 7515
+  section 5.2 asks for completely valid JSON. Older than PLAN-15, and no forged token gets through. For the operator: a check in PLAN-08, or leave it.
+  [keep: open_item — waits for the operator's answer]
 
 > ↪ Archived to history.md § "Defects staged as PLAN-12 on 2026-12-30" — both are deliverables 1 to 3 of PLAN-12
 
@@ -230,12 +254,12 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 > ↪ Archived to history.md § "Watches settled at the cleanup of 2026-12-27" — SA-1 has landed, `client-framework-aspects` is closed, and the report copy is on `main`
 
-- SC-2 is not staged in this epic; the operator decides on it. PLAN-10 is the only plan whose surface holds main code of
-  `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before it is
+- SC-2 is not staged in this epic; the operator decides on it. PLAN-10 and PLAN-16 are the only plans whose surface holds main code of
+  `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before either is
   emitted — re-check at every `next`.
   [decided 2026-12-29: keep waiting, PLAN-10 is held; see Decisions]
   [keep: open_item — SC-2 is still open, and the watch gates the emission of PLAN-10]
-- Sonar: 34 issues are open on `main` at `947c391b` (read 2027-01-02; 103 on 2026-12-31): 19 in the client, 6 in the session module, 9 in
+- Sonar: 34 issues are open on `main` at `16778015` (read 2027-01-02; 103 on 2026-12-31): 19 in the client, 6 in the session module, 9 in
   the Quarkus extensions, none in `token-sheriff-validation`. 26 of them are `java:S7467`. Every spec tells its run to fix the ones in the files it changes. After the
   last plan of a module has landed, read what is left and stage a small plan for it, or record why it stays — re-check at every
   landing. [decided 2027-01-02: keep watching; see Decisions]

@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-15",
-  "slug": "dependabot-pull-requests",
-  "workstream": "WS-05",
+  "id": "PLAN-16",
+  "slug": "bff-standalone-application-seams",
+  "workstream": "WS-03",
   "status": "running",
   "lane": "runbook",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 15
+  "seq": 16
 }
