@@ -15,7 +15,10 @@
  */
 package de.cuioss.sheriff.token.validation.jwks.key;
 
+import com.dslplatform.json.JsonAttribute;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.transport.JwkKey;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages.WARN;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
@@ -35,6 +38,9 @@ import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.stream.Stream;
 
@@ -113,7 +119,8 @@ class KeyUseTest {
     static Stream<String> oddMembers() {
         String longText = "\"" + "A".repeat(20_000) + "\"";
         return Stream.of("\"use\":5", "\"use\":{\"a\":[]}", "\"key_ops\":\"verify\"", "\"key_ops\":[1,{}]", "\"d\":null",
-                "\"d\":-1.5e3", "\"k\":\"a\\qb\"", "\"use\":[[[1]]]",
+                "\"d\":-1.5e3", "\"d\":1e2147483648", "\"use\":-1e-2147483649", "\"key_ops\":[1e2147483648]",
+                "\"k\":\"a\\qb\"", "\"use\":[[[1]]]",
                 "\"d\":true", "\"d\":" + longText, "\"oth\":[{\"d\":" + longText + "}]",
                 "\"oth\":[\"]\",\"\\\"]\",{\"a\":\"}\"}]", "\"oth\":" + "[".repeat(50_000) + "]".repeat(50_000));
     }
@@ -133,6 +140,20 @@ class KeyUseTest {
             assertTrue(loader.getKeyInfo(KID).isPresent(), "the key stays usable");
             assertSingleReport();
             LogAsserts.assertNoLogMessagePresent(TestLogLevel.WARN, SECRET);
+        }
+
+        @Test
+        @DisplayName("Should look for the same private members in a key set and in a DPoP proof")
+        void shouldReadEveryPrivateMember() {
+            // A key set is read with the names of the annotation, the key of a DPoP proof with the set. The
+            // annotation is not visible to reflection, ArchUnit reads it from the class file.
+            JsonAttribute attribute = new ClassFileImporter().importClasses(JwkKey.class).get(JwkKey.class)
+                    .getField("privateMember").getAnnotationOfType(JsonAttribute.class);
+
+            Set<String> read = new HashSet<>(List.of(attribute.alternativeNames()));
+            read.add(attribute.name());
+
+            assertEquals(JwkKey.PRIVATE_MEMBERS, read);
         }
 
         @ParameterizedTest

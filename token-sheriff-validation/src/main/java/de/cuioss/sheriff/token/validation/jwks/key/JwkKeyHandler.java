@@ -83,7 +83,11 @@ public final class JwkKeyHandler {
     private static final String CURVE_P_384 = "P-384";
     private static final String CURVE_P_521 = "P-521";
     private static final String CURVE_ED25519 = "Ed25519";
-    private static final Set<String> SUPPORTED_EC_CURVES = Set.of(CURVE_P_256, CURVE_P_384, CURVE_P_521);
+    /** The supported EC curves: the name in a JWK (RFC 7518 section 6.2.1.1) and the one of the JDK. */
+    private static final Map<String, String> EC_CURVES = Map.of(
+            CURVE_P_256, "secp256r1",
+            CURVE_P_384, "secp384r1",
+            CURVE_P_521, "secp521r1");
     private static final Set<String> SUPPORTED_OKP_CURVES = Set.of(CURVE_ED25519, "Ed448");
 
     /** Octets of an Ed25519 public key (RFC 8032 section 5.1.5). */
@@ -312,14 +316,7 @@ public final class JwkKeyHandler {
      * @throws InvalidKeySpecException if the curve is not supported
      */
     private static ECParameterSpec getEcParameterSpec(String curve) throws InvalidKeySpecException {
-        // Map JWK curve name to standard JDK curve name
-        String jdkCurveName = switch (curve) {
-            case CURVE_P_256 -> "secp256r1";
-            case CURVE_P_384 -> "secp384r1";
-            case CURVE_P_521 -> "secp521r1";
-            default -> null;
-        };
-
+        String jdkCurveName = EC_CURVES.get(curve);
         if (jdkCurveName == null) {
             throw new InvalidKeySpecException("EC curve " + curve + " is not supported");
         }
@@ -341,7 +338,7 @@ public final class JwkKeyHandler {
      * @return {@code true} for a supported curve and when {@code params} is {@code null}
      */
     public static boolean isSupportedCurve(@Nullable ECParameterSpec params) {
-        return params == null || SUPPORTED_EC_CURVES.stream().anyMatch(curve -> isCurve(curve, params));
+        return params == null || EC_CURVES.keySet().stream().anyMatch(curve -> isCurve(curve, params));
     }
 
     private static boolean isCurve(String name, ECParameterSpec params) {

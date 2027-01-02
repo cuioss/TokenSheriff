@@ -48,7 +48,6 @@ import java.security.spec.KeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -88,8 +87,8 @@ class UnusableKeyRefusalTest {
         void shouldRefuseOverLongCoordinate(String curve, String coordinate, int extraOctets) {
             JwkKey valid = validEcJwk(curve);
             JwkKey jwk = "x".equals(coordinate)
-                    ? ecJwk(curve, lengthened(valid.x(), extraOctets), valid.y())
-                    : ecJwk(curve, valid.x(), lengthened(valid.y(), extraOctets));
+                    ? ecJwk(curve, lengthened(curve, valid.x(), extraOctets), valid.y())
+                    : ecJwk(curve, valid.x(), lengthened(curve, valid.y(), extraOctets));
 
             var refusal = assertThrows(InvalidKeySpecException.class, () -> JwkKeyHandler.parseEcKey(jwk));
 
@@ -183,7 +182,7 @@ class UnusableKeyRefusalTest {
             String rsa = rsaMembers();
             return Stream.of(
                     Arguments.of("EC x longer than the field",
-                            ecMembers("P-256", lengthened(ec.x(), 1), ec.y()), WARN.EC_KEY_PARSE_FAILED),
+                            ecMembers("P-256", lengthened("P-256", ec.x(), 1), ec.y()), WARN.EC_KEY_PARSE_FAILED),
                     Arguments.of("EC point off the curve",
                             ecMembers("P-256", ec.y(), ec.x()), WARN.EC_KEY_PARSE_FAILED),
                     Arguments.of("RSA modulus of 8193 bits",
@@ -254,7 +253,7 @@ class UnusableKeyRefusalTest {
         @DisplayName("Should build a TokenValidator from a key set that holds one over-long EC coordinate")
         void shouldKeepUsableKeyBesideUnusableOne() {
             JwkKey ec = validEcJwk("P-256");
-            String jwks = keySet(key(KID, ecMembers("P-256", lengthened(ec.x(), 1), ec.y())),
+            String jwks = keySet(key(KID, ecMembers("P-256", lengthened("P-256", ec.x(), 1), ec.y())),
                     key("usable-key", ecMembers("P-256", ec.x(), ec.y())));
             IssuerConfig issuerConfig = IssuerConfig.builder()
                     .issuerIdentifier("https://issuer.example.com")
@@ -316,20 +315,23 @@ class UnusableKeyRefusalTest {
     }
 
     private static JwkKey validEcJwk(String curve) {
+        var point = ecPublicKey(curve).getW();
+        return ecJwk(curve, encode(unsignedOctets(point.getAffineX())), encode(unsignedOctets(point.getAffineY())));
+    }
+
+    private static ECPublicKey ecPublicKey(String curve) {
         Algorithm algorithm = switch (curve) {
             case "P-256" -> Algorithm.ES256;
             case "P-384" -> Algorithm.ES384;
             default -> Algorithm.ES512;
         };
-        var point = ((ECPublicKey) InMemoryKeyMaterialHandler.getDefaultPublicKey(algorithm)).getW();
-        return ecJwk(curve, encode(unsignedOctets(point.getAffineX())), encode(unsignedOctets(point.getAffineY())));
+        return (ECPublicKey) InMemoryKeyMaterialHandler.getDefaultPublicKey(algorithm);
     }
 
     /** Puts non-zero octets in front of a coordinate until it is longer than the field by the given count. */
-    private static String lengthened(String coordinate, int extraOctets) {
+    private static String lengthened(String curve, String coordinate, int extraOctets) {
         byte[] octets = Base64.getUrlDecoder().decode(coordinate);
-        // A coordinate with dropped leading zeros is first filled up to the longest field, P-521 (66 octets)
-        int fieldLength = IntStream.of(32, 48, 66).filter(length -> length >= octets.length).findFirst().orElseThrow();
+        int fieldLength = (ecPublicKey(curve).getParams().getCurve().getField().getFieldSize() + 7) / 8;
         byte[] result = new byte[fieldLength + extraOctets];
         Arrays.fill(result, 0, result.length - octets.length, (byte) 1);
         System.arraycopy(octets, 0, result, result.length - octets.length, octets.length);

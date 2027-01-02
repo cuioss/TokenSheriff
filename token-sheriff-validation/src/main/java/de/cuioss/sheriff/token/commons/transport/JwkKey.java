@@ -71,7 +71,8 @@ String y,     // EC y coordinate (Base64url-encoded, EC only)
 
     /**
      * The members of a JWK that hold private or symmetric key material (RFC 7518 sections 6.2.2, 6.3.2 and
-     * 6.4.1, RFC 8037 section 2). None of them belongs into a published key.
+     * 6.4.1, RFC 8037 section 2). None of them belongs into a published key. The names of the component
+     * {@code privateMember} have to be the same; {@code KeyUseTest} compares the two.
      */
     public static final Set<String> PRIVATE_MEMBERS = Set.of("d", "p", "q", "dp", "dq", "qi", "oth", "k");
 

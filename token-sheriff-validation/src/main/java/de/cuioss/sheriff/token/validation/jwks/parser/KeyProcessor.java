@@ -23,12 +23,12 @@ import de.cuioss.sheriff.token.validation.JWTValidationLogMessages.WARN;
 import de.cuioss.sheriff.token.validation.jwks.key.JwkKeyHandler;
 import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.security.JwkAlgorithmPreferences;
+import de.cuioss.sheriff.token.validation.security.JwsAlgorithm;
 import de.cuioss.tools.logging.CuiLogger;
 import org.jspecify.annotations.Nullable;
 
 import java.security.spec.InvalidKeySpecException;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Processes individual JWK objects and creates KeyInfo instances.
@@ -50,11 +50,6 @@ public class KeyProcessor {
     private static final String RSA_KEY_TYPE = "RSA";
     private static final String EC_KEY_TYPE = "EC";
     private static final String OKP_KEY_TYPE = "OKP";
-
-    /** The signature algorithms of an RSA key (RFC 7518 section 3.1). */
-    private static final Set<String> RSA_ALGORITHMS = Set.of("RS256", "RS384", "RS512", "PS256", "PS384", "PS512");
-    /** The signature algorithms of an EC key (RFC 7518 section 3.1). */
-    private static final Set<String> EC_ALGORITHMS = Set.of("ES256", "ES384", "ES512");
 
     /** Upper bound for the length of a remote JWK value rendered into a log line. */
     private static final int MAX_LOGGED_VALUE_LENGTH = 64;
@@ -192,11 +187,7 @@ public class KeyProcessor {
      * @return {@code true} when the algorithm is a signature algorithm of that key type
      */
     private static boolean fitsKeyType(String algorithm, String keyType) {
-        return switch (keyType) {
-            case RSA_KEY_TYPE -> RSA_ALGORITHMS.contains(algorithm);
-            case EC_KEY_TYPE -> EC_ALGORITHMS.contains(algorithm);
-            default -> JwkKeyHandler.determineOkpAlgorithm().equals(algorithm);
-        };
+        return JwsAlgorithm.fromJwaName(algorithm).map(JwsAlgorithm::getKeyType).filter(keyType::equals).isPresent();
     }
 
     /**

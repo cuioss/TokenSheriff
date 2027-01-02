@@ -51,7 +51,8 @@ final class JsonValueReader {
         } else if (isOpening(first)) {
             readOverNested(reader);
         } else if (!isLiteral(reader, first)) {
-            NumberConverter.deserializeDecimal(reader);
+            // As a double and not as a decimal, which refuses an exponent beyond the range of an int
+            NumberConverter.deserializeDouble(reader);
         }
     }
 

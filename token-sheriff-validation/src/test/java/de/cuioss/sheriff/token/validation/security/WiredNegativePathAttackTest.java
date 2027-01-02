@@ -33,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.spec.SecretKeySpec;
 import java.math.BigInteger;
@@ -80,11 +81,14 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>VTEST-15 — client_id&rarr;azp fallback off by default; a token omitting azp is rejected</li>
  *   <li>VTEST-16 — all-zero ES256 DPoP proof signature rejected at the ECDSA range check
  *       (CVE-2022-21449 class)</li>
+ *   <li>VTEST-17 — over-depth header or payload of a DPoP proof rejected before it is parsed (Nimbus
+ *       CVE-2025-53864 class)</li>
  * </ul>
  * <p>
  * VTEST-10 through VTEST-15 were derived from the real-world CVEs catalogued in the
  * {@code doc/validation/cve-lessons-register.adoc} hardening backlog (items B1–B4). VTEST-16 is
- * the wired test behind the DPoP half of that register's CVE-2022-21449 entry.
+ * the wired test behind the DPoP half of that register's CVE-2022-21449 entry, VTEST-17 the one behind
+ * the DPoP half of its CVE-2025-53864 entry.
  */
 @DisplayName("Wired Negative-Path Attack Tests (H4)")
 class WiredNegativePathAttackTest {
@@ -422,6 +426,27 @@ class WiredNegativePathAttackTest {
                 "The rejection must come from the ECDSA range check, but was: " + ex.getMessage());
     }
 
+    @ParameterizedTest(name = "over-depth {0}")
+    @ValueSource(strings = {"header", "payload"})
+    @DisplayName("VTEST-17: a DPoP proof nested past maxNestingDepth is rejected as DPOP_PROOF_INVALID")
+    void shouldRejectOverDepthDpopProof(String part) {
+        // The proof is complete, correctly bound and signed over the nested member, so nothing but the
+        // structural bound refuses it. The sender of a proof picks its key: a signature proves no trust.
+        Map<String, Object> proofJwk = rsaPublicKeyToJwkMap((RSAPublicKey) FIXTURE_KEY_PAIR.getPublic());
+        String token = signedAccessToken(JwkThumbprintUtil.computeThumbprint(proofJwk));
+        String nested = ",\"n\":" + deeplyNested(ParserConfig.builder().build().getMaxNestingDepth() + 1);
+        String proof = dpopProof(FIXTURE_KEY_PAIR, proofJwk, token, System.currentTimeMillis() / 1000,
+                "header".equals(part) ? nested : "", "payload".equals(part) ? nested : "");
+
+        TokenValidator validator = dpopValidator();
+        var request = dpopRequest(token, proof);
+        var ex = assertThrows(TokenValidationException.class, () -> validator.createAccessToken(request));
+        assertEquals(EventType.DPOP_PROOF_INVALID, ex.getEventType(),
+                "A DPoP proof nested beyond maxNestingDepth must be rejected as an invalid proof");
+        assertTrue(ex.getMessage().contains("nesting depth"),
+                "The rejection must come from the structural bound, but was: " + ex.getMessage());
+    }
+
     // === Validators ===
 
     private TokenValidator plainValidator() {
@@ -495,9 +520,16 @@ class WiredNegativePathAttackTest {
     }
 
     private String dpopProof(KeyPair keyPair, Map<String, Object> jwkMap, String accessToken, long iatSeconds) {
-        String headerJson = "{\"typ\":\"dpop+jwt\",\"alg\":\"RS256\",\"jwk\":%s}".formatted(mapToJson(jwkMap));
-        String bodyJson = "{\"jti\":\"%s\",\"iat\":%d,\"ath\":\"%s\",\"htm\":\"%s\",\"htu\":\"%s\"}".formatted(
-                UUID.randomUUID(), iatSeconds, computeAth(accessToken), RESOURCE_METHOD, RESOURCE_URI);
+        return dpopProof(keyPair, jwkMap, accessToken, iatSeconds, "", "");
+    }
+
+    /** Signs a proof whose header and payload end with the given further members, each with its comma in front. */
+    private String dpopProof(KeyPair keyPair, Map<String, Object> jwkMap, String accessToken, long iatSeconds,
+            String headerMembers, String payloadMembers) {
+        String headerJson = "{\"typ\":\"dpop+jwt\",\"alg\":\"RS256\",\"jwk\":%s%s}".formatted(
+                mapToJson(jwkMap), headerMembers);
+        String bodyJson = "{\"jti\":\"%s\",\"iat\":%d,\"ath\":\"%s\",\"htm\":\"%s\",\"htu\":\"%s\"%s}".formatted(
+                UUID.randomUUID(), iatSeconds, computeAth(accessToken), RESOURCE_METHOD, RESOURCE_URI, payloadMembers);
         String signingInput = base64Url(headerJson.getBytes(StandardCharsets.UTF_8)) + "."
                 + base64Url(bodyJson.getBytes(StandardCharsets.UTF_8));
         return signingInput + "." + base64Url(rsaSign(signingInput, keyPair.getPrivate()));

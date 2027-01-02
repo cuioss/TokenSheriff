@@ -53,7 +53,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -100,7 +99,14 @@ public class DpopProofValidator {
     private static final String DPOP_TYP = "dpop+jwt";
     private static final String CLAIM_CNF = "cnf";
     private static final String MEMBER_JKT = "jkt";
-    private static final Set<String> SUPPORTED_KEY_TYPES = Set.of("RSA", "EC", "OKP");
+    /**
+     * The supported key types of a proof with what parses each. {@link JwkKeyHandler#parseRsaKey(JwkKey)}
+     * refuses a modulus below 2048 bits (M1) as well, so no check of its own is needed here.
+     */
+    private static final Map<String, KeyParser> KEY_PARSERS = Map.of(
+            "RSA", JwkKeyHandler::parseRsaKey,
+            "EC", JwkKeyHandler::parseEcKey,
+            "OKP", JwkKeyHandler::parseOkpKey);
 
     private final DpopConfig config;
     private final int clockSkewSeconds;
@@ -696,7 +702,8 @@ public class DpopProofValidator {
                     "DPoP proof JWK is missing required 'kty' field or it is not a string");
         }
 
-        if (!SUPPORTED_KEY_TYPES.contains(kty)) {
+        KeyParser keyParser = KEY_PARSERS.get(kty);
+        if (keyParser == null) {
             rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
                     "Unsupported DPoP proof key type: %s".formatted(kty));
         }
@@ -718,15 +725,7 @@ public class DpopProofValidator {
                     jwkRep.getString("y").orElse(null)
             );
 
-            return switch (kty) {
-                // Sub-2048-bit RSA keys (M1) are rejected inside JwkKeyHandler.parseRsaKey, which throws
-                // InvalidKeySpecException ("RSA key modulus is %d bits; minimum accepted is %d bits"); the
-                // catch block below converts that into the same DPOP_PROOF_INVALID rejection, so no
-                // duplicate pre-check is needed here.
-                case "RSA" -> JwkKeyHandler.parseRsaKey(jwkKey);
-                case "EC" -> JwkKeyHandler.parseEcKey(jwkKey);
-                default -> JwkKeyHandler.parseOkpKey(jwkKey);
-            };
+            return keyParser.parse(jwkKey);
         } catch (InvalidKeySpecException e) {
             rejectWith(EventType.DPOP_PROOF_INVALID, JWTValidationLogMessages.WARN.DPOP_PROOF_INVALID,
                     "Failed to parse DPoP proof public key: %s".formatted(e.getMessage()));
@@ -817,5 +816,12 @@ public class DpopProofValidator {
         LOGGER.warn(logRecord, sanitizedMessage);
         securityEventCounter.increment(eventType);
         throw new TokenValidationException(eventType, sanitizedMessage);
+    }
+
+    /** Builds the public key of a proof from its JWK. */
+    @FunctionalInterface
+    private interface KeyParser {
+
+        PublicKey parse(JwkKey jwk) throws InvalidKeySpecException;
     }
 }
