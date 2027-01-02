@@ -373,8 +373,13 @@ class ClientConfigurationTest {
     }
 
     @Nested
-    @DisplayName("Construction-time issuer validation (L14)")
+    @DisplayName("Construction-time issuer validation")
     class IssuerValidation {
+
+        private static void assertRefused(String reason, ClientConfiguration.ClientConfigurationBuilder builder) {
+            var refusal = assertThrows(IllegalArgumentException.class, builder::build);
+            assertEquals(reason, refusal.getMessage(), "the configuration is refused at construction by its reason");
+        }
 
         private ClientConfiguration.ClientConfigurationBuilder builderWithIssuer(String issuerValue) {
             return ClientConfiguration.builder()
@@ -393,10 +398,8 @@ class ClientConfigurationTest {
                     .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC);
 
             assertAll("blank required fields",
-                    () -> assertThrows(IllegalArgumentException.class, blankIssuer::build,
-                            "a whitespace-only issuer must be rejected at construction"),
-                    () -> assertThrows(IllegalArgumentException.class, blankClientId::build,
-                            "a whitespace-only client id must be rejected at construction"));
+                    () -> assertRefused("issuer must not be blank", blankIssuer),
+                    () -> assertRefused("clientId must not be blank", blankClientId));
         }
 
         @Test
@@ -404,8 +407,7 @@ class ClientConfigurationTest {
         void shouldRejectRelativeIssuer() {
             var relative = builderWithIssuer("issuer.example.com/auth");
 
-            assertThrows(IllegalArgumentException.class, relative::build,
-                    "a relative reference cannot identify an authorization server");
+            assertRefused("issuer must be an absolute http(s) URL with a host", relative);
         }
 
         @ParameterizedTest(name = "{0}")
@@ -414,8 +416,7 @@ class ClientConfigurationTest {
         void shouldRejectIssuerWithoutHost(String issuer) {
             var hostless = builderWithIssuer(issuer);
 
-            assertThrows(IllegalArgumentException.class, hostless::build,
-                    "an absolute URI without a host cannot be dereferenced for discovery");
+            assertRefused("issuer must be an absolute http(s) URL with a host", hostless);
         }
 
         @Test
@@ -423,8 +424,7 @@ class ClientConfigurationTest {
         void shouldRejectNonHttpIssuerScheme() {
             var ftp = builderWithIssuer("ftp://issuer.example.com");
 
-            assertThrows(IllegalArgumentException.class, ftp::build,
-                    "only http(s) issuers can be resolved over the discovery transport");
+            assertRefused("issuer must be an absolute http(s) URL with a host", ftp);
         }
 
         @Test
@@ -432,8 +432,7 @@ class ClientConfigurationTest {
         void shouldRejectUnparseableIssuer() {
             var malformed = builderWithIssuer("https://issuer.example.com/ a path");
 
-            assertThrows(IllegalArgumentException.class, malformed::build,
-                    "an unparseable issuer must fail at construction, not later on the wire");
+            assertRefused("issuer must be a valid absolute URL", malformed);
         }
 
         @Test

@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * The secret fields — {@code state}, {@code nonce}, the PKCE verifier — and the request parameters
  * are immutable; the secrets are never logged.
  * <p>
- * <strong>One-time-use discard contract (L7):</strong> a context is single-use, and
+ * <strong>One-time-use discard contract:</strong> a context is single-use, and
  * {@link CallbackHandler} enforces it: the first {@link CallbackHandler#handle} call uses the context
  * up, whatever the outcome — a returned code, a {@code state} mismatch, or an error callback — and every
  * later call with the same context is refused. The relying party MUST still bind exactly one context to

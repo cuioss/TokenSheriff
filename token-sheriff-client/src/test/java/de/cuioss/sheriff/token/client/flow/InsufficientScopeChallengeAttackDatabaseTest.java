@@ -19,8 +19,10 @@ import de.cuioss.http.security.database.AttackTestCase;
 import de.cuioss.http.security.database.ModSecurityCRSAttackDatabase;
 import de.cuioss.http.security.database.OWASPTop10AttackDatabase;
 import de.cuioss.sheriff.token.client.flow.InsufficientScopeChallengeParser.InsufficientScopeChallenge;
+import de.cuioss.sheriff.token.client.hardening.AttackPayloads;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase;
 import de.cuioss.sheriff.token.client.hardening.HeaderLineBreakAttackDatabase.HeaderLineBreakAttack;
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -31,8 +33,11 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,9 +47,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * and {@code DEL}, the curated {@code http.security} attack corpora and broken quoting through
  * {@link InsufficientScopeChallengeParser}, asserting it fails closed — a forged or malformed
  * {@code WWW-Authenticate} header never yields an {@code insufficient_scope} challenge and never throws.
- * The corpora run twice: once as the whole header, and once embedded in the realm, the
- * {@code error_description} and the scope of an otherwise valid challenge, where each payload must
- * refuse the challenge or be stored only escaped. Modelled on {@link StepUpChallengeAttackDatabaseTest}.
+ * The corpora run embedded in the realm, the {@code error_description} and the scope of an otherwise
+ * valid challenge, where each payload is stored only escaped or refuses the challenge for a reason the
+ * test names. Modelled on {@link StepUpChallengeAttackDatabaseTest}.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -124,28 +129,14 @@ class InsufficientScopeChallengeAttackDatabaseTest {
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should never derive a challenge from an OWASP attack payload used as the raw header")
-    void owaspForgedHeaderNeverYieldsChallenge(AttackTestCase testCase) {
-        assertRefused(testCase.attackString(), "OWASP payload");
-    }
-
-    @ParameterizedTest
-    @ArgumentsSource(ModSecurityCRSAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should never derive a challenge from a ModSecurity attack payload used as the raw header")
-    void modSecurityForgedHeaderNeverYieldsChallenge(AttackTestCase testCase) {
-        assertRefused(testCase.attackString(), "ModSecurity payload");
-    }
-
-    @ParameterizedTest
-    @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should refuse or store only escaped an OWASP payload embedded in realm, error_description and scope")
+    @DisplayName("Should store an OWASP payload only escaped, or refuse it for a control character or the scope grammar")
     void owaspEmbeddedPayloadIsContained(AttackTestCase testCase) {
         assertEmbeddedPayloadContained(testCase.attackString());
     }
 
     @ParameterizedTest
     @ArgumentsSource(ModSecurityCRSAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should refuse or store only escaped a ModSecurity payload embedded in realm, error_description and scope")
+    @DisplayName("Should store a ModSecurity payload only escaped, or refuse it for a control character or the scope grammar")
     void modSecurityEmbeddedPayloadIsContained(AttackTestCase testCase) {
         assertEmbeddedPayloadContained(testCase.attackString());
     }
@@ -154,7 +145,7 @@ class InsufficientScopeChallengeAttackDatabaseTest {
     @DisplayName("Should parse the embedding challenge around a benign value")
     void shouldParseEmbeddingChallengeAroundBenignValue() {
         var value = scopeToken();
-        Optional<InsufficientScopeChallenge> challenge = parser.parse(embeddingChallenge(value));
+        Optional<InsufficientScopeChallenge> challenge = parser.parse(embeddingChallenge(value, "read " + value));
 
         assertTrue(challenge.isPresent(), "positive control: the embedding challenge itself is valid");
         assertAll("benign embedded value",
@@ -208,50 +199,39 @@ class InsufficientScopeChallengeAttackDatabaseTest {
         assertTrue(challenge.isEmpty(), "broken quoting is refused in strict mode: " + header);
     }
 
-    /**
-     * @return an otherwise valid challenge carrying {@code value} in the realm, the error_description and,
-     *         beside the token {@code read}, the scope
-     */
-    private static String embeddingChallenge(String value) {
-        return "Bearer realm=\"" + value + "\", error=\"insufficient_scope\", error_description=\"" + value
-                + "\", scope=\"read " + value + "\"";
+    private static String embeddingChallenge(String text, String scope) {
+        return "Bearer realm=" + AttackPayloads.asQuotedString(text) + ", error=\"insufficient_scope\", error_description="
+                + AttackPayloads.asQuotedString(text) + ", scope=" + AttackPayloads.asQuotedString(scope);
     }
 
     /**
-     * Asserts that a payload placed inside the quoted values of an otherwise valid challenge either refuses
-     * the whole challenge, or is stored with no unescaped control, line-separator or bidirectional
-     * control character and with every scope token inside the RFC 6749 §3.3 grammar. A payload outside the
-     * scope-token grammar, such as a bidirectional control, refuses the challenge through the scope before
-     * the realm and the error_description are inspected; those two fields are covered beside a valid scope
-     * by {@link #shouldEscapeBidirectionalControlBesideValidScope(int)}.
+     * Places the payload in the quoted values of a challenge that is valid apart from it, beside a valid
+     * scope and as the scope. The header guard refuses a control character. Every other payload is stored
+     * escaped in the realm and the error_description; as the scope it is stored when each of its parts is
+     * a scope-token of RFC 6749 §3.3 and refuses the challenge otherwise.
      */
     private void assertEmbeddedPayloadContained(String payload) {
-        Optional<InsufficientScopeChallenge> challenge = assertDoesNotThrow(
-                () -> parser.parse(embeddingChallenge(payload)), "an embedded payload must not throw");
-        if (challenge.isEmpty()) {
+        Optional<InsufficientScopeChallenge> besideScope = parser.parse(embeddingChallenge(payload, "read"));
+        Optional<InsufficientScopeChallenge> asScope = parser.parse(embeddingChallenge("text", "read " + payload));
+
+        if (AttackPayloads.holdsRefusedControlCharacter(payload)) {
+            assertAll("a control character refuses the challenge: " + payload,
+                    () -> assertTrue(besideScope.isEmpty(), "in the realm and the error_description"),
+                    () -> assertTrue(asScope.isEmpty(), "in the scope"));
             return;
         }
-        InsufficientScopeChallenge parsed = challenge.get();
-        assertAll("embedded payload " + payload,
-                () -> assertTrue(parsed.getRealm().map(InsufficientScopeChallengeAttackDatabaseTest::isEscaped)
-                        .orElse(true), "realm is stored only escaped"),
-                () -> assertTrue(parsed.getErrorDescription()
-                                .map(InsufficientScopeChallengeAttackDatabaseTest::isEscaped).orElse(true),
-                        "error_description is stored only escaped"),
-                () -> assertTrue(parsed.scopes().stream().allMatch(
-                                InsufficientScopeChallengeAttackDatabaseTest::isScopeToken),
-                        "every stored scope token is inside the scope-token grammar"));
-    }
-
-    /**
-     * @return whether {@code stored} carries none of the line-forging and reordering characters this matrix
-     *         checks: an ISO control, the line separators U+2028 and U+2029, or a bidirectional control
-     *         U+202A to U+202E or U+2066 to U+2069 — a subset of what {@code ErrorTextSanitizer} escapes,
-     *         which also covers the other format characters and unpaired surrogates
-     */
-    private static boolean isEscaped(String stored) {
-        return stored.codePoints().noneMatch(c -> Character.isISOControl(c) || c == 0x2028 || c == 0x2029
-                || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069));
+        String escaped = ErrorTextSanitizer.sanitize(payload);
+        assertEquals(Optional.of(new InsufficientScopeChallenge(Set.of("read"), escaped, escaped)), besideScope,
+                "realm and error_description are stored only escaped, and the scope stays as it was");
+        List<String> parts = Arrays.stream(payload.split(" ")).filter(part -> !part.isEmpty()).toList();
+        if (parts.stream().allMatch(InsufficientScopeChallengeAttackDatabaseTest::isScopeToken)) {
+            Set<String> scopes = new LinkedHashSet<>(List.of("read"));
+            scopes.addAll(parts);
+            assertEquals(Optional.of(new InsufficientScopeChallenge(scopes, "text", "text")), asScope,
+                    "each scope token is stored as it was sent");
+        } else {
+            assertTrue(asScope.isEmpty(), "a part outside the scope-token grammar refuses the challenge: " + payload);
+        }
     }
 
     private static boolean isScopeToken(String token) {

@@ -20,7 +20,7 @@ import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.RepeatedTest;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * rotation so that <em>exactly one</em> thread wins and every loser is treated as a reuse of the
  * now-superseded token, revoking the family. This rules out a race where two callers both believe
  * they hold a valid rotation.
+ * <p>
+ * One race does not always interleave, so it is run many times, each time on a fresh family.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -45,8 +47,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class RefreshConcurrencyTest {
 
     private static final int THREADS = 16;
+    private static final int ROUNDS = 20;
 
-    @Test
+    @RepeatedTest(ROUNDS)
     @DisplayName("Should let exactly one concurrent rotation win and revoke the family for the rest")
     void shouldSerializeConcurrentRotations() throws Exception {
         String initial = Generators.letterStrings(20, 40).next();
@@ -65,9 +68,9 @@ class RefreshConcurrencyTest {
                         startGate.await();
                         family.rotate(initial, candidate);
                         successes.incrementAndGet();
-                    } catch (ClientProtocolException reuse) {
+                    } catch (ClientProtocolException _) {
                         reuseRejections.incrementAndGet();
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     } finally {
                         doneGate.countDown();

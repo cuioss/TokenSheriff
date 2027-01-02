@@ -387,7 +387,8 @@ name. An unquoted `acr_values` or `max_age` that is a `token` (`acr_values=gold`
 `acr_values` that holds several values or a URI is written as a quoted string.
 
 A constraint of a challenge MUST NOT be dropped. A challenge whose `acr_values` is blank, or whose `max_age` is
-blank, not written in ASCII digits alone (with an optional leading minus sign, which the verifier refuses) or outside
+blank, not written in ASCII digits alone (with an optional leading minus sign: the verifier refuses a negative value,
+and `max_age=-0` reads as 0) or outside
 the range of a 32-bit integer, MUST be refused as a whole, also when its other constraint is readable: read without
 it, the challenge would ask for less than the resource server did, and an old or weak authentication would satisfy
 it. A plus sign, whitespace and the digits of another script make a `max_age` unreadable. A challenge that names
@@ -1408,6 +1409,7 @@ authorization server did not rotate. `tokenToRevoke(presented)` and `survivingRe
 MUST resolve the concrete tokens for the refresh token the exchange presented, and MUST refuse a `null`
 or blank presented token.
 
+[[_refresh_disposition_rows]]
 *Rows.* The table MUST hold exactly these rows:
 
 [cols="2,1,1,1,1", options="header"]
@@ -1433,7 +1435,7 @@ when not rotated, none when rotation is unknown — so that answer has one home.
 *Exhaustive dispatch.* The dispatch over `RefreshFailureClassification.Kind` MUST be exhaustive: a further
 constant fails to compile, and a separately compiled constant fails at run time with a `MatchException`
 instead of falling through to a row that keeps the session. Adding, removing or renaming a `Kind` constant
-MUST update, in the same change, the table and the refusal-kind and disposition tables of the
+MUST update, in the same change, the table and the refusal-kind table of the
 xref:specification/token-handling.adoc#_refresh_refusal_classification[token-handling specification].
 
 *Use by the lifecycle manager.* `TokenLifecycleManager.refresh` MUST carry out the row of every refusal

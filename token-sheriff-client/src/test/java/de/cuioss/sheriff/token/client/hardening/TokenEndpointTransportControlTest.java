@@ -28,6 +28,7 @@ import de.cuioss.test.mockwebserver.dispatcher.HttpMethodMapper;
 import de.cuioss.test.mockwebserver.dispatcher.ModuleDispatcherElement;
 import lombok.Getter;
 import mockwebserver3.MockResponse;
+import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
 import okhttp3.Headers;
 import org.junit.jupiter.api.DisplayName;
@@ -38,18 +39,17 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Verifies the transport-boundary reconciliation of deliverable 10 on the token-endpoint client: a
- * non-TLS endpoint is refused as a {@link TransportException} (M9), and a caller-supplied header that
- * collides with a default one <em>replaces</em> it rather than being appended as a duplicate (L13).
+ * Verifies the transport boundary of the token-endpoint client: a
+ * non-TLS endpoint is refused as a {@link TransportException} and sends nothing, and a caller-supplied header that
+ * collides with a default one <em>replaces</em> it rather than being appended as a duplicate.
  */
 @EnableTestLogger
 @EnableGeneratorController
 @EnableMockWebServer
-@DisplayName("TokenEndpointClient back-channel transport controls (M9, L13)")
+@DisplayName("TokenEndpointClient back-channel transport controls")
 class TokenEndpointTransportControlTest {
 
     /** The secret of every fixture that names a shared-secret method; its value plays no part. */
@@ -59,8 +59,8 @@ class TokenEndpointTransportControlTest {
     private final RecordingTokenDispatcher moduleDispatcher = new RecordingTokenDispatcher();
 
     @Test
-    @DisplayName("Should refuse a non-TLS token endpoint as a TransportException (M9)")
-    void shouldRefuseNonTlsTokenEndpoint(URIBuilder uriBuilder) {
+    @DisplayName("Should refuse a non-TLS token endpoint as a TransportException, without a request")
+    void shouldRefuseNonTlsTokenEndpoint(URIBuilder uriBuilder, MockWebServer server) {
         var config = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")
                 .clientId(Generators.nonBlankStrings().next())
@@ -75,13 +75,18 @@ class TokenEndpointTransportControlTest {
         Map<String, String> params = Map.of("grant_type", "client_credentials");
         Map<String, String> headers = Map.of();
 
-        assertThrows(TransportException.class,
+        var refusal = assertThrows(TransportException.class,
                 () -> client.requestToken(httpEndpoint, params, headers),
                 "a cleartext token endpoint must be refused as a TransportException, not an IllegalArgumentException");
+
+        assertAll("cleartext refusal",
+                () -> assertTrue(refusal.getMessage().contains("HTTPS is required"),
+                        "the refusal names its reason, but was: " + refusal.getMessage()),
+                () -> assertEquals(0, server.getRequestCount(), "the token endpoint is never called"));
     }
 
     @Test
-    @DisplayName("Should replace, not duplicate, a caller-supplied Content-Type header (L13)")
+    @DisplayName("Should replace, not duplicate, a caller-supplied Content-Type header")
     void shouldReplaceNotDuplicateHeader(URIBuilder uriBuilder) {
         var config = ClientConfiguration.builder().clientSecret(FIXTURE_SECRET)
                 .issuer("https://" + Generators.letterStrings(3, 10).next() + ".example.com")

@@ -38,7 +38,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
- * Verifies that an RFC 9470 step-up was actually satisfied ({@code CLIENT-12}, {@code H1} / {@code H2})
+ * Verifies that an RFC 9470 step-up was actually satisfied ({@code CLIENT-12})
  * and, for a session layer, that it was satisfied by the session's own subject ({@code CLIENT-34}).
  * <p>
  * A resource server drives a step-up by challenging for stronger {@code acr_values} and/or a fresher
@@ -391,7 +391,7 @@ public class StepUpResultVerifier {
                 .filter(value -> !value.isBlank())
                 .collect(Collectors.toSet());
         if (required.isEmpty()) {
-            // Fail closed (H1): the challenge asked for an acr constraint, but it parses to no actual
+            // Fail closed: the challenge asked for an acr constraint, but it parses to no actual
             // value — so there is nothing to check. Returning normally here would report "verified" to a
             // caller that reads a normal return as proof of elevation, granting a privileged operation on
             // an unelevated authentication. A constraint we cannot evaluate is a rejection, not a pass.

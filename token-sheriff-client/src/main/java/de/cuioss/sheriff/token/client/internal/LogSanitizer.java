@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * invisible character.
  * <p>
  * The value is also truncated to {@value ErrorTextSanitizer#MAX_LENGTH} characters before escaping, so
- * an attacker cannot flood the log with an arbitrarily long value (L18). When truncation occurs the
+ * an attacker cannot flood the log with an arbitrarily long value. When truncation occurs the
  * marker {@value ErrorTextSanitizer#TRUNCATION_MARKER} is appended so the elision is visible in the log.
  * <p>
  * The escaping and truncation are implemented once, in the commons base layer's

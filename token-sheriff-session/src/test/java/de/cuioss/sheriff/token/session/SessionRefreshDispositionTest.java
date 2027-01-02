@@ -127,11 +127,12 @@ class SessionRefreshDispositionTest {
     private final ScriptedRefreshFlow refreshFlow = new ScriptedRefreshFlow();
     private final RecordingRevocationClient revocationClient = new RecordingRevocationClient();
     private final ProviderMetadata metadata = metadataWithRevocationEndpoint();
+    private final ClientAuthentication clientAuthentication = clientAuthentication();
     private final ServerSessionBinding binding = new ServerSessionBinding(SessionConfiguration.defaults(),
             new TokenLifecycleManager(tokenStore, new RefreshScheduler()), clock,
             List.<SessionEndedListener>of(events::add));
     private final SessionRefreshCoordinator coordinator = new SessionRefreshCoordinator(binding, metadata,
-            refreshFlow, revocationClient, new ScriptedIdTokenBridge(), clientAuthentication());
+            refreshFlow, revocationClient, new ScriptedIdTokenBridge(), clientAuthentication);
     private final String presented = raw();
     private final String successor = raw();
 
@@ -191,10 +192,15 @@ class SessionRefreshDispositionTest {
                 () -> assertEquals(0, tokenStore.heldCount(), "no TokenStore entry remains"),
                 () -> assertEquals(List.of(SessionEndCause.REFRESH), causes(), "exactly one event"),
                 () -> assertEquals(0, coordinator.backOffEntries(), "no back-off is kept for an ended session"),
-                () -> assertEquals(expectedRevocations, revocationClient.revokedTokens(),
-                        "the revocations the row owes"),
+                () -> assertEquals(expectedRevocations.stream().map(this::inFull).toList(),
+                        revocationClient.revocations(), "the revocations the row owes, in full"),
                 () -> assertEquals(SessionRefreshOutcome.GONE, coordinator.refreshIfDue(handle)));
         LogAsserts.assertSingleLogMessagePresentContaining(TestLogLevel.INFO, ENDED_BY_REFRESH);
+    }
+
+    /** The revocation the engine owes for {@code token}: endpoint, hint and client authentication included. */
+    private Revocation inFull(String token) {
+        return new Revocation(REVOCATION_ENDPOINT, token, "refresh_token", clientAuthentication);
     }
 
     /** Asserts that a refusal rethrown by the coordinator is the one the flow raised, in the row's kind. */
@@ -334,7 +340,7 @@ class SessionRefreshDispositionTest {
                     () -> assertEquals(0, tokenStore.heldCount(), "no TokenStore entry remains"),
                     () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes(),
                             "the logout was the only event"),
-                    () -> assertEquals(List.of(successor), revocationClient.revokedTokens(),
+                    () -> assertEquals(List.of(inFull(successor)), revocationClient.revocations(),
                             "the successor nothing holds is revoked"));
             LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, ENDED_BY_REFRESH);
         }
@@ -354,7 +360,7 @@ class SessionRefreshDispositionTest {
                     () -> assertEquals(0, tokenStore.heldCount(), "no TokenStore entry remains"),
                     () -> assertEquals(List.of(SessionEndCause.LOGOUT), causes(),
                             "the logout was the only event"),
-                    () -> assertEquals(List.of(presented), revocationClient.revokedTokens(),
+                    () -> assertEquals(List.of(inFull(presented)), revocationClient.revocations(),
                             "the still-live presented token is revoked"));
             LogAsserts.assertNoLogMessagePresent(TestLogLevel.INFO, ENDED_BY_REFRESH);
         }
@@ -452,14 +458,19 @@ class SessionRefreshDispositionTest {
         }
     }
 
+    /** The four arguments of one {@link RevocationClient#revoke} call. */
+    record Revocation(String endpoint, String token, @Nullable String tokenTypeHint,
+    ClientAuthentication clientAuthentication) {
+    }
+
     /**
-     * A revocation client that sends nothing: it records the token of every revocation, in order. The
+     * A revocation client that sends nothing: it records every revocation, in order. The
      * engine and the logout step both revoke through {@link #revoke}, so this sees every revocation either
      * makes.
      */
     static final class RecordingRevocationClient extends RevocationClient {
 
-        private final List<String> revoked = Collections.synchronizedList(new ArrayList<>());
+        private final List<Revocation> revocations = Collections.synchronizedList(new ArrayList<>());
 
         RecordingRevocationClient() {
             super(CLIENT_CONFIGURATION);
@@ -468,13 +479,17 @@ class SessionRefreshDispositionTest {
         @Override
         public void revoke(String revocationEndpoint, String token, @Nullable String tokenTypeHint,
                 ClientAuthentication auth) {
-            revoked.add(token);
+            revocations.add(new Revocation(revocationEndpoint, token, tokenTypeHint, auth));
+        }
+
+        List<Revocation> revocations() {
+            synchronized (revocations) {
+                return List.copyOf(revocations);
+            }
         }
 
         List<String> revokedTokens() {
-            synchronized (revoked) {
-                return List.copyOf(revoked);
-            }
+            return revocations().stream().map(Revocation::token).toList();
         }
     }
 

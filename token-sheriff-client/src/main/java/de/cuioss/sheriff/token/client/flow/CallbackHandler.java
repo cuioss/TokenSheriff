@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * run in this order:
  * <ol>
  *   <li>a {@link FlowContext} that has already been used by an earlier {@code handle} call is
- *       rejected (single use, C-7): a context is used up by its first call, whatever that call's
+ *       rejected (single use): a context is used up by its first call, whatever that call's
  *       outcome, so a replayed callback can never be redeemed twice;</li>
  *   <li>a missing or non-matching {@code state} is rejected (CSRF defence), compared in constant
  *       time; this applies to error callbacks too, so a forged error callback is refused as a state

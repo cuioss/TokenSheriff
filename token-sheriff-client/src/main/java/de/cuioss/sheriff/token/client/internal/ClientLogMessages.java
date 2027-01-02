@@ -51,7 +51,7 @@ public final class ClientLogMessages {
          * Held tokens for a session were cleared from the local store as part of RP-initiated logout.
          * This records the client-side store clear only; revocation at the authorization server (RFC
          * 7009) is performed separately by the relying party on the returned bundle, so this event must
-         * not claim the tokens were revoked (L17).
+         * not claim the tokens were revoked.
          */
         public static final LogRecord LOGOUT_TOKENS_CLEARED = LogRecordModel.builder()
                 .prefix(PREFIX)
@@ -207,7 +207,7 @@ public final class ClientLogMessages {
          * scope; or the token endpoint client parsed the success response and refused it (an unsupported
          * or missing {@code token_type}, a missing access token, an access token not bound to the DPoP
          * proof key) and that response names a refresh token. A refusal inside the exchange whose
-         * success response could not be parsed, or was parsed and refused and names no refresh token, is
+         * success response could not be parsed, or that client refused and names no refresh token, is
          * logged as {@link #REFRESH_REDEMPTION_UNVERIFIABLE_QUARANTINE} instead, and one that names no rotated
          * successor does not log this record. Revocation of the rotated token is attempted
          * (best-effort: only when the provider advertises a revocation endpoint, and a request that is
@@ -221,7 +221,7 @@ public final class ClientLogMessages {
 
         /**
          * The authorization server accepted the refresh request but its response could not be read or
-         * parsed, or was parsed and refused without naming a refresh token, so whether it rotated the
+         * parsed, or the token endpoint client refused it and it names no refresh token, so whether it rotated the
          * presented refresh token is unrecoverable. The session is
          * quarantined fail-closed on the presumption that the presented token is burned; no
          * revocation is attempted because no successor token is known.

@@ -36,7 +36,7 @@ import java.util.Map;
  * {@code SSLContext} into the transport, so a {@code tls_client_auth} request would leave the
  * client without a bound certificate — an <em>unauthenticated</em> request. Rather than silently
  * producing that request (or leaning on a process-global default {@code SSLContext}), this strategy
- * <strong>fails fast at construction</strong> (H4). No {@code SSLContext} plumbing is added
+ * <strong>fails fast at construction</strong>. No {@code SSLContext} plumbing is added
  * speculatively.
  *
  * @since 1.0

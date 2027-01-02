@@ -16,12 +16,14 @@
 package de.cuioss.sheriff.token.client.lifecycle;
 
 import de.cuioss.sheriff.token.client.dpop.ConstraintBinding;
+import de.cuioss.sheriff.token.client.flow.NearMiss;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
@@ -191,6 +193,21 @@ class StoredTokenTest {
                     "a re-binding to a different key must fail closed");
         }
 
+        @ParameterizedTest
+        @EnumSource(NearMiss.class)
+        @DisplayName("Should refuse a key thumbprint that differs in the case of one letter or by a trailing space")
+        void shouldRefuseNearMissOfBoundKey(NearMiss nearMiss) {
+            var jkt = token();
+            var constrained = new StoredToken(token(), token(), token(), ConstraintBinding.dpop(jkt), Instant.now(), null);
+            var nearBinding = ConstraintBinding.dpop(nearMiss.of(jkt));
+            var newAccessToken = token();
+
+            var refusal = assertThrows(IllegalStateException.class,
+                    () -> constrained.refreshed(newAccessToken, null, null, nearBinding, null));
+
+            assertTrue(refusal.getMessage().contains("sender-constraint key"), "the thumbprint is compared exactly");
+        }
+
         @Test
         @DisplayName("Should carry the sender constraint forward when the refreshed token confirms the same key")
         void shouldCarryConstraintForwardOnMatchingBinding() {
@@ -224,6 +241,21 @@ class StoredTokenTest {
 
             assertTrue(refusal.getMessage().contains("different principal"),
                     "the refusal names the identity binding");
+        }
+
+        @ParameterizedTest
+        @EnumSource(NearMiss.class)
+        @DisplayName("Should refuse a subject that differs in the case of one letter or by a trailing space")
+        void shouldRefuseNearMissOfBoundSubject(NearMiss nearMiss) {
+            var subject = token();
+            var bound = sessionOf(subject);
+            var nearSubject = nearMiss.of(subject);
+            var newAccessToken = token();
+
+            var refusal = assertThrows(IllegalStateException.class,
+                    () -> bound.refreshed(newAccessToken, null, null, null, nearSubject));
+
+            assertTrue(refusal.getMessage().contains("different principal"), "the subject is compared exactly");
         }
 
         @Test

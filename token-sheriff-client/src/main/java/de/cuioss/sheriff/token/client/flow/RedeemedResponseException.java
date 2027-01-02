@@ -26,17 +26,14 @@ import java.util.Optional;
  * accepted the request, processed the grant, and <em>redeemed</em> whatever credential was presented
  * — but the response body could not be turned into a usable {@code TokenResponse}.
  * <p>
- * The distinction this type carries is security-relevant and cannot be recovered by the caller: a
- * failure raised <em>before</em> the {@code 2xx} — a connection failure, a DNS failure, an
- * SSRF-blocked target, or a non-success HTTP status — leaves the presented credential untouched at
- * the authorization server, while a failure raised <em>after</em> it means the server has already
- * consumed the grant. On the {@code refresh_token} grant specifically the presented refresh token may
- * by then have been rotated and burned server-side. Callers
- * that must fail closed therefore treat this exception as <strong>presumed redeemed</strong> — see
- * {@link RefreshFlow#classify(Throwable)}, which maps it to
- * {@link RefreshFailureClassification.Kind#REDEEMED}.
+ * The distinction this type carries is security-relevant and cannot be recovered by the caller: the
+ * server has already consumed the grant, and on the {@code refresh_token} grant the presented refresh
+ * token may have been rotated and burned. Callers that must fail closed therefore treat this exception
+ * as <strong>presumed redeemed</strong> — see {@link RefreshFlow#classify(Throwable)}, which maps it to
+ * {@link RefreshFailureClassification.Kind#REDEEMED}. {@link RefreshFailureClassification} describes that
+ * kind and the kinds of the failures that are raised without a success status.
  * <p>
- * Two cases differ in what the client knows. A body that could not be read names no successor, so
+ * What the client knows depends on the body. A body that could not be read names no successor, so
  * whether the token was rotated is not computable from the client at all, and the classification
  * carries {@link RefreshRedemption#rotationUnknown()}. A body that was parsed and then refused — an
  * unsupported or missing {@code token_type}, a missing access token, or a token that is not bound to
@@ -44,13 +41,6 @@ import java.util.Optional;
  * carries {@link RefreshRedemption#rotated(String)}, so the caller can revoke the token the server
  * issued. The token is in no message, no cause and no {@link #toString()} of this exception, and it is
  * not serialized.
- * <p>
- * "Before the {@code 2xx}" is itself two situations, and only one of them leaves the credential alive:
- * a {@code 4xx} the server attributed to the credential (RFC 6749 §5.2 {@code invalid_grant}) is
- * carried by the sibling {@link CredentialRejectedException} and classified
- * {@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED} — nothing was redeemed, so there is no
- * successor, but the credential is dead. Everything else there is
- * {@link RefreshFailureClassification.Kind#PRE_REDEMPTION}.
  * <p>
  * It is a {@link TransportException}: a {@code catch (TransportException)} catches it and a documented
  * {@code @throws TransportException} covers it. A caller that needs the pre-/post-redemption

@@ -37,6 +37,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -206,6 +207,35 @@ class RefreshResultVerifierTest {
 
         assertBindingRefusal(thrown);
         assertClassifiedRedeemed(thrown, rotation);
+    }
+
+    @ParameterizedTest
+    @EnumSource(NearMiss.class)
+    @DisplayName("Should refuse an ID token subject that is a near miss of the access token subject (§12.2)")
+    void shouldRefuseNearMissOfIdTokenSubject(NearMiss nearMiss) {
+        String subject = Generators.letterStrings(10, 15).next();
+        accessHolder.withClaim(ClaimName.SUBJECT.getName(), ClaimValue.forPlainString(subject));
+        idHolder.withClaim(ClaimName.SUBJECT.getName(), ClaimValue.forPlainString(nearMiss.of(subject)));
+        RotationResult rotation = rotation(true, idHolder.getRawToken());
+
+        var thrown = assertThrows(RedeemedIdentityRefusalException.class,
+                () -> RefreshResultVerifier.verify(rotation, idBridge, null));
+
+        assertInconsistencyRefusal(thrown);
+    }
+
+    @ParameterizedTest
+    @EnumSource(NearMiss.class)
+    @DisplayName("Should refuse an access token subject that is a near miss of the bound one")
+    void shouldRefuseNearMissOfBoundSubject(NearMiss nearMiss) {
+        String boundSubject = Generators.letterStrings(10, 15).next();
+        accessHolder.withClaim(ClaimName.SUBJECT.getName(), ClaimValue.forPlainString(nearMiss.of(boundSubject)));
+        RotationResult rotation = rotation(true, null);
+
+        var thrown = assertThrows(RedeemedIdentityRefusalException.class,
+                () -> RefreshResultVerifier.verify(rotation, idBridge, boundSubject));
+
+        assertBindingRefusal(thrown);
     }
 
     @ParameterizedTest
