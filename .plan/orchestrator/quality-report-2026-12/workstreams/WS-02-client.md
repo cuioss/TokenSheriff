@@ -22,7 +22,7 @@ Owns `token-sheriff-client`: the login (authorization request, callback, discove
 |------|--------|-------|
 | PLAN-01-client-login-flow | shipped | Client login flow: provider binding, refusals, answer limits and step-up (without part F, which is part G of PLAN-05) |
 | PLAN-05-client-token-endpoint-and-store | shipped | Client: token endpoint, client keys, ID token checks, token store and userinfo |
-| PLAN-09-client-tests-documents-javadoc | staged | Client: test gaps, refusal tests, texts and Javadoc references |
+| PLAN-09-client-tests-documents-javadoc | shipped | Client: test gaps, refusal tests, texts and Javadoc references |
 | PLAN-13-client-answers-revocation-events | staged | Client: answers read by name, revocation after a refused login, counted security events |
 
 ## Sequencing and Surface Notes

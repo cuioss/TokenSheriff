@@ -1,0 +1,11 @@
+{
+  "id": "PLAN-15",
+  "slug": "dependabot-pull-requests",
+  "workstream": "WS-05",
+  "status": "shipped",
+  "lane": "runbook",
+  "plan_marshall_plan_id": "dependabot-pull-requests",
+  "pr": "1120",
+  "landing": "landings/PLAN-15.md",
+  "seq": 15
+}

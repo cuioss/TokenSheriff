@@ -208,19 +208,12 @@ class BackChannelHostnameVerificationTest {
         // Arrange — trust the served certificate, so only hostname matching can fail
         installClientTrustStore(SAN_MISMATCHED_CERTIFICATE.certificate());
         var config = tlsConfig(true);
-        var context = FlowContext.create(REDIRECT_URI);
-        idHolder.withClaim("nonce", ClaimValue.forPlainString(context.nonce()));
-        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), null,
-                idHolder.getRawToken(), 300));
-        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
-                context.state(), null, null, null);
         var metadata = metadataWithTokenEndpoint(uriBuilder);
         var flow = flow(config);
         var clientAuth = auth(config);
 
         // Act & Assert
-        TransportException failure = assertThrows(TransportException.class,
-                () -> flow.exchange(metadata, context, callback, clientAuth),
+        var failure = TlsRefusals.assertRefused(() -> exchangeWithNewContext(flow, metadata, clientAuth),
                 "a SAN-mismatched certificate must fail the back-channel call while verification is enabled");
         moduleDispatcher.assertCallsAnswered(0);
         TlsRefusals.assertHostNameRefused(failure);
@@ -259,19 +252,12 @@ class BackChannelHostnameVerificationTest {
         // Arrange — trust an unrelated certificate, so chain validation must fail on its own merits
         installClientTrustStore(UNRELATED_CERTIFICATE.certificate());
         var config = tlsConfig(false);
-        var context = FlowContext.create(REDIRECT_URI);
-        idHolder.withClaim("nonce", ClaimValue.forPlainString(context.nonce()));
-        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), null,
-                idHolder.getRawToken(), 300));
-        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
-                context.state(), null, null, null);
         var metadata = metadataWithTokenEndpoint(uriBuilder);
         var flow = flow(config);
         var clientAuth = auth(config);
 
         // Act & Assert — relaxing hostname matching must not relax chain validation
-        TransportException failure = assertThrows(TransportException.class,
-                () -> flow.exchange(metadata, context, callback, clientAuth),
+        var failure = TlsRefusals.assertRefused(() -> exchangeWithNewContext(flow, metadata, clientAuth),
                 "an untrusted issuer must still be refused when hostname verification is disabled");
         moduleDispatcher.assertCallsAnswered(0);
         // A timeout also arrives as a TransportException with no request at the server, so the cause is read.
@@ -306,6 +292,18 @@ class BackChannelHostnameVerificationTest {
             }
             throw failure;
         }
+    }
+
+    /** Runs an exchange the server would answer, with a context of its own, since a context is single-use. */
+    private void exchangeWithNewContext(AuthorizationCodeFlow flow, ProviderMetadata metadata,
+            ClientSecretBasicAuth clientAuth) {
+        var context = FlowContext.create(REDIRECT_URI);
+        idHolder.withClaim("nonce", ClaimValue.forPlainString(context.nonce()));
+        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), null,
+                idHolder.getRawToken(), 300));
+        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
+                context.state(), null, null, null);
+        flow.exchange(metadata, context, callback, clientAuth);
     }
 
     private static ClientConfiguration tlsConfig(boolean verifyHostname) {

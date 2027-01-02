@@ -20,7 +20,6 @@ import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
 import de.cuioss.sheriff.token.client.token.IdTokenValidationBridge;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
-import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.validation.TokenValidator;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
@@ -174,18 +173,11 @@ class WiredFlowHttpsTest {
     void shouldRefuseExchangeWhenTlsMaterialMismatched(URIBuilder uriBuilder) throws Exception {
         installClientTrustStore(UNRELATED_CERTIFICATE.certificate());
         var config = tlsConfig();
-        var context = FlowContext.create(REDIRECT_URI);
-        idHolder.withClaim("nonce", ClaimValue.forPlainString(context.nonce()));
-        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), null,
-                idHolder.getRawToken(), 300));
-        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
-                context.state(), null, null, null);
         var metadata = metadataWithTokenEndpoint(uriBuilder);
         var flow = flow(config);
         var clientAuth = auth(config);
 
-        var failure = assertThrows(TransportException.class,
-                () -> flow.exchange(metadata, context, callback, clientAuth),
+        var failure = TlsRefusals.assertRefused(() -> exchangeWithNewContext(flow, metadata, clientAuth),
                 "a TLS handshake against an untrusted server certificate must fail the back-channel call");
         moduleDispatcher.assertCallsAnswered(0);
         TlsRefusals.assertChainRefused(failure);
@@ -197,15 +189,11 @@ class WiredFlowHttpsTest {
         // The trust store of the JVM accepts the server, so only the configured context can refuse it.
         installClientTrustStore(SERVER_CERTIFICATE.certificate());
         var config = tlsConfig(trusting(UNRELATED_CERTIFICATE));
-        var context = FlowContext.create(REDIRECT_URI);
-        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
-                context.state(), null, null, null);
         var metadata = metadataWithTokenEndpoint(uriBuilder);
         var flow = flow(config);
         var clientAuth = auth(config);
 
-        var failure = assertThrows(TransportException.class,
-                () -> flow.exchange(metadata, context, callback, clientAuth),
+        var failure = TlsRefusals.assertRefused(() -> exchangeWithNewContext(flow, metadata, clientAuth),
                 "the configured trust material decides, not the trust store of the JVM");
         moduleDispatcher.assertCallsAnswered(0);
         TlsRefusals.assertChainRefused(failure);
@@ -233,6 +221,18 @@ class WiredFlowHttpsTest {
                 .addTrustedCertificate(trusted.certificate())
                 .build()
                 .sslContext();
+    }
+
+    /** Runs an exchange the server would answer, with a context of its own, since a context is single-use. */
+    private void exchangeWithNewContext(AuthorizationCodeFlow flow, ProviderMetadata metadata,
+            ClientSecretBasicAuth clientAuth) {
+        var context = FlowContext.create(REDIRECT_URI);
+        idHolder.withClaim("nonce", ClaimValue.forPlainString(context.nonce()));
+        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(accessHolder.getRawToken(), null,
+                idHolder.getRawToken(), 300));
+        var callback = new CallbackParameters(Generators.letterStrings(20, 40).next(),
+                context.state(), null, null, null);
+        flow.exchange(metadata, context, callback, clientAuth);
     }
 
     private static ClientConfiguration tlsConfig() {
