@@ -194,19 +194,14 @@ class UserInfoClientDocumentTest {
     }
 
     /**
-     * The generated converter binds a member on its slow path by the 32-bit hash of its name alone, and
-     * the last one wins: without the refusal, the first document is read with the subject
-     * {@code mallory} and the third as a verified address.
+     * The generated converter binds a member by the 32-bit hash of its name alone, and the last one wins:
+     * without the refusal, the first document is read with the subject {@code mallory} and the third as a
+     * verified address.
      * <p>
-     * The converter takes the hash from two functions of the library, which differ for a name that holds
-     * a backslash, and the last three rows hold such names. {@code JsonReader.fillName()} drops the
-     * backslash and hashes the character after it, so {@code su\b} (the escape of a backspace) hashes as
-     * {@code sub}: without the refusal the first of these rows is read with the subject {@code mallory}.
-     * {@code JsonReader.getLastHash()} hashes the bytes of the document, the backslash included, and
-     * binds the member that follows the four members in the order the converter expects: the bytes of
-     * {@code x\nbv6qke7} have the hash of {@code sub}, so without the refusal the last row is read with
-     * the subject {@code mallory} as well. The refusal reports the name with its escapes resolved and
-     * the control character escaped.
+     * The hash is the one of the name with its escapes resolved, and the last four rows hold such names:
+     * {@code sub} itself with its first letter escaped, in both orders, and two names that have the hash of
+     * {@code sub} only once their escape is resolved, the second one to a line feed. The refusal reports
+     * the name with its escapes resolved and the control character escaped.
      */
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
@@ -214,10 +209,11 @@ class UserInfoClientDocumentTest {
             "{\"x_gh2wezx\":\"mallory\",\"sub\":\"alice\"} | sub",
             "{\"sub\":\"alice\",\"email_verified\":false,\"x_gwm2lf7\":true} | x_gwm2lf7",
             "{\"email\":\"a@example.com\",\"sub\":\"alice\",\"name\":\"A\",\"x_gh2wezx\":\"mallory\"} | x_gh2wezx",
-            "{\"sub\":\"alice\",\"su\\b\":\"mallory\"} | su\\u0008",
-            "{\"su\\b\":\"mallory\",\"sub\":\"alice\"} | sub",
+            "{\"sub\":\"alice\",\"\\u0073ub\":\"mallory\"} | sub",
+            "{\"\\u0073ub\":\"mallory\",\"sub\":\"alice\"} | sub",
+            "{\"sub\":\"alice\",\"x_gh2wez\\u0078\":\"mallory\"} | x_gh2wezx",
             "{\"email\":\"a@example.com\",\"name\":\"A\",\"email_verified\":false,\"sub\":\"alice\","
-                    + "\"x\\nbv6qke7\":\"mallory\"} | x\\nbv6qke7"})
+                    + "\"x\\nwsh21pu\":\"mallory\"} | x\\nwsh21pu"})
     @DisplayName("Should refuse a document with a member whose name has the hash of an earlier member")
     void shouldRefuseMemberNameWithTheHashOfAnEarlierOne(String body, String reported, URIBuilder uriBuilder) {
         moduleDispatcher.answer(200, body);
@@ -231,6 +227,27 @@ class UserInfoClientDocumentTest {
                 () -> assertEquals("userinfo endpoint response repeats the top-level member '" + reported + "'",
                         thrown.getMessage()),
                 () -> assertNull(thrown.getCause()));
+    }
+
+    /**
+     * A name is read with its escapes resolved. {@code su\b} ends in a backspace and is not {@code sub}, and
+     * the bytes of {@code x\nbv6qke7} have the hash of {@code sub} only while the escape is not resolved:
+     * neither is bound to the subject.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"\\u0073ub\":\"alice\"}",
+            "{\"sub\":\"alice\",\"su\\b\":\"mallory\"}",
+            "{\"su\\b\":\"mallory\",\"sub\":\"alice\"}",
+            "{\"email\":\"a@example.com\",\"name\":\"A\",\"email_verified\":false,\"sub\":\"alice\","
+                    + "\"x\\nbv6qke7\":\"mallory\"}"})
+    @DisplayName("Should read the subject from the member whose name is 'sub' once its escapes are resolved")
+    void shouldBindMemberByItsResolvedName(String body, URIBuilder uriBuilder) {
+        moduleDispatcher.answer(200, body);
+
+        UserInfoResponse userInfo = client.fetchUserInfo(endpoint(uriBuilder), accessToken);
+
+        assertEquals(Optional.of("alice"), userInfo.getSub(), body);
     }
 
     @Test
