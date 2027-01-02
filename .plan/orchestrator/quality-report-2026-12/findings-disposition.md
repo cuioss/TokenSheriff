@@ -12,15 +12,16 @@ epic: quality-report-2026-12
 > commit. `no-action`: checked, nothing to do. `elsewhere` / `not staged`: no plan in this epic.
 > The landings of PLAN-04 and PLAN-12 were entered on 2026-12-31. The split "Planned / Not planned" below is the one of
 > 2026-12-26 and was not recounted.
+> The landings of PLAN-06 and PLAN-09 were entered on 2027-01-02.
 > The queue rows are the authority for the state of a plan; this file says only which plan owns which finding.
 
 ## Totals
 
 | Verdict | Findings |
 |---------|----------|
-| open | 169 |
+| open | 121 |
 | partly | 9 |
-| fixed | 229 |
+| fixed | 277 |
 | no-action | 0 |
 | elsewhere | 2 |
 | not staged | 1 |
@@ -90,8 +91,8 @@ epic: quality-report-2026-12
 | CF-14 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #8. Was: AuthorizationRequestBuilder.java:270-294 checks no openid scope. |
 | CF-15 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #2. Was: AuthorizationCodeFlow.java:442 handles the callback, including error, before IssValidator at 448-449. |
 | CF-16 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #10. Was: AuthorizationCodeFlow.java:501 and StepUpHandler.java:279 keep the generated toString. |
-| CF-18 | minor | open | PLAN-09 #10 | No test builds ClientCredentialsFlow with a sender constraint (ClientCredentialsFlow.java:143-144 is unexercised through the flow). |
-| CF-20 | minor | open | PLAN-09 #8 | RefreshFailureClassification.java:27-68, RedeemedRefreshFailure.java:36-48, RefreshRedemption.java:33-44 and RefreshFlow.java:373,429 keep the sentences. |
+| CF-18 | minor | fixed | PLAN-09 #10 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
+| CF-20 | minor | fixed | PLAN-09 #8 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | CF-21 | minor | fixed | — | #1045: ParClient.java:172-180 types invalid_client and invalid_target. |
 | CF-22 | minor | fixed | — | #1045: StepUpHandler.java:194-208 offers initiatePushed with a ParClient. |
 | CF-23 | minor | fixed | — | #1045: BearerChallengeParams.java:303-333 handles a defect per challenge. |
@@ -114,7 +115,7 @@ epic: quality-report-2026-12
 | CL-14 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #21. Was: UserInfoClient.java:254-280 parses without a duplicate-member check. |
 | CL-15 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #5. Was: Raw e.getMessage() at ParClient.java:159-160, RevocationClient.java:118-119, DiscoveryResolver.java:189-190, UserInfoClient.java:196-197, TokenEndpointClient.java:584-592. |
 | CL-17 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #20. Was: TokenLifecycleManager.java:472-473 says false for an unknown expiry while RefreshScheduler.java:73-76 returns true. |
-| CL-18 | minor | open | PLAN-09 #9 | CLIENT-5 citations (TokenLifecycleManager.java:173, 638), jti claim (DpopProofGenerator.java:73-76), hash wording (StoredToken.java:234) and old labels remain. |
+| CL-18 | minor | fixed | PLAN-09 #9 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | CL-19 | minor | fixed | — | All seven tracked items are done by b3d51a25 (#1053) and 0ce73653 (#1055), e.g. LogoutStep.java:123-125, PublishableJwk.java:121, PemKeyPairLoader.java:281, PendingAuthorizationStore.java:41-45. |
 | CL-20 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #15. Was: IdTokenValidationBridge.java:239-242 checks no at_hash on refresh and its Javadoc (223-238) does not say so. |
 | CL-22 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #17. Was: TokenLifecycleManager.java:1672-1679 revokeAndClear takes no grant lock. |
@@ -209,26 +210,26 @@ epic: quality-report-2026-12
 
 | Finding | Severity | Verdict | Owner | Evidence |
 |---------|----------|---------|-------|----------|
-| VC-1 | major | open | PLAN-06 #1 | JwkKeyHandler.java:114 parseEcKey checks no coordinate length or range before the JDK key factory. |
-| VC-3 | major | open | PLAN-06 #4 | DpopProofValidator.java:596 decodes the signature part inside a try that catches only InvalidKeyException and SignatureException. |
-| VC-4 | major | open | PLAN-06 #4 | DpopProofValidator.java:269 parses the proof header with MapRepresentation.fromJson and no structural scan. |
+| VC-1 | major | fixed | PLAN-06 #1 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-3 | major | fixed | PLAN-06 #4 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-4 | major | fixed | PLAN-06 #4 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | VC-5 | major | open | PLAN-08 #1 | JwtHeader.java:76 declares no crit component and no code path read for this finding checks crit. |
-| VC-6 | minor | open | PLAN-06 #17 | TokenSignatureValidator.isAlgorithmCompatible (from line 282) accepts any RSA algorithm for any RSA key. |
-| VC-7 | minor | open | PLAN-06 #3 | JWKSKeyLoader.java:404 builds keys from a Jwks object without JwksParser.parseJwks (JwksParser.java:147). |
-| VC-8 | minor | open | PLAN-06 #16 | JwkKey.java:44 declares neither use nor key_ops. |
-| VC-9 | minor | open | PLAN-06 #2 | KeyProcessor takes alg for RSA and OKP without a kty check and JwkKeyHandler.java:148 parseOkpKey checks no length. |
-| VC-10 | minor | open | PLAN-06 #8 | TokenValidator.java:408 sizes the replay store by the largest TTL only, without the issuer clock skew. |
-| VC-11 | minor | open | PLAN-06 #5 | DpopProofValidator.stripQueryAndFragment (line 484) builds the compared URI from getPath, which decodes %2F. |
-| VC-12 | minor | open | PLAN-06 #5 | DpopProofValidator.java:312-319 takes the embedded jwk without looking for private members. |
-| VC-13 | minor | open | PLAN-06 #9 | DpopReplayProtection.java:108 checkAndStore keeps the jti as received. |
+| VC-6 | minor | fixed | PLAN-06 #17 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-7 | minor | fixed | PLAN-06 #3 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-8 | minor | fixed | PLAN-06 #16 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-9 | minor | fixed | PLAN-06 #2 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-10 | minor | fixed | PLAN-06 #8 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-11 | minor | fixed | PLAN-06 #5 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-12 | minor | fixed | PLAN-06 #5 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-13 | minor | fixed | PLAN-06 #9 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | VC-14 | minor | open | PLAN-08 #3 | DecodedJwt.java (toString, near line 183) prints header, body, signature and parts. |
 | VC-15 | minor | open | PLAN-08 #8 | UncheckedThrowBoundaryTest.java:43 still claims the class of failure is removed by construction. |
-| VC-16 | minor | open | PLAN-06 #11 | JweDecryptionConfig.java:80 and JwkAlgorithmPreferences.java:75 wrap the caller's collections instead of copying them. |
+| VC-16 | minor | fixed | PLAN-06 #11 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | VC-17 | minor | elsewhere | epic `client-framework-aspects`, PLAN-22 | Same method as SA-1. |
 | VC-19 | minor | open | PLAN-08 #14 | EmbeddedJwkAttackTest.java:91 still asserts a counter is at least zero. |
-| VC-20 | info | open | PLAN-06 #20 | ValidationContext.java:155 adds the clock skew to the expiry time. |
-| VC-21 | info | open | PLAN-06 #13 | JweDecryptor.decryptAesGcm (called at lines 501-502) checks no tag length. |
-| VC-22 | info | open | PLAN-06 #7 | DpopProofValidator.java:231-234 reads only a string cnf.jkt. |
+| VC-20 | info | fixed | PLAN-06 #20 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-21 | info | fixed | PLAN-06 #13 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| VC-22 | info | fixed | PLAN-06 #7 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | VC-23 | info | open | PLAN-08 #26 | AccessTokenCacheConfig.java:70 still names createCache and the other statements read unchanged. |
 | VC-24 | info | partly | PLAN-08 #25 | The Java 21 part is overtaken: the module is Java 21 again (a5506901, #1083), so security-reference.adoc is right; left: VALIDATION-8.7 lacks htm and htu. |
 | VS-1 | major | fixed | — | 656295c9 (#1114), PLAN-04 #5. Was: HttpJwksLoader.java:1692 blocks on getBlocking() with no deadline; degradeIfStale runs only after a cycle ends. |
@@ -272,7 +273,7 @@ epic: quality-report-2026-12
 | DC-2 | major | fixed | — | doc/bff/integrator-guide.adoc:551-569 sets maxAge on the server side (0ce73653, #1055) and BffStepUpSpecIT.java:121-124 asserts it. |
 | DC-3 | major | partly | PLAN-10 #15 | Guide and BFF reference have the issuer entry; the sample at client quarkus-config-doc.adoc:12-20 has no issuer note. |
 | DC-4 | major | fixed | — | doc/bff/integrator-guide.adoc:836-956 holds the completed recipe and doc/bff/threat-model.adoc:246-252 the residual risk. |
-| DC-5 | minor | open | PLAN-09 #6 | threat-model.adoc:522,532 still credits TokenDispatcher with client-auth assertion and tampered claims. |
+| DC-5 | minor | fixed | PLAN-09 #6 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | DC-6 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #4. Was: CLIENT-8 (requirements.adoc:174-181) and T-MIXUP (threat-model.adoc:92-97) limit iss to several servers. |
 | DC-7 | minor | open | PLAN-03 #23 | 49 short-form dotted anchors in doc/validation/requirements.adoc, four directory links, two _jwksloader links. |
 | DC-8 | minor | fixed | — | 0ce73653: doc/developer/test-impl-mapping.adoc lists all 18 sources; no test class of the non-benchmarking modules is missing. |
@@ -287,7 +288,7 @@ epic: quality-report-2026-12
 | DC-19 | info | open | PLAN-10 #7 | The registration section at doc/bff/integrator-guide.adoc:54-101 never mentions quarkus.http.root-path. |
 | DC-20 | info | open | PLAN-10 #10 | doc/bff/requirements.adoc:213-215 and doc/bff/threat-model.adoc:123-124 lack the printable-ASCII rule. |
 | DC-21 | info | open | PLAN-10 #30 | ADR-0034 lines 40-42 and 67-70 name the soft limit but no memory cost as a consequence. |
-| DC-22 | info | open | PLAN-09 #7 | architecture.adoc:330 and references.adoc:162 name Plans 01-06; the long Refresh cell and the second table remain. |
+| DC-22 | info | fixed | PLAN-09 #7 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | DC-23 | info | open | PLAN-10 #26 | doc/session/threat-model.adoc:575 starts with "4." inside a bullet. |
 | DC-24 | info | open | PLAN-10 #9 | token-sheriff-client/README.adoc has no BOM or login sample and the tagged region at BffSessionEndRecorder.java:37-48 lacks the closing brace. |
 | DV-1 | major | fixed | — | 8696934d (#1115), PLAN-04 #20. Was: token-sheriff-validation/README.adoc:29 sample and usage-guide.adoc:14 set no expectedAudience. |
@@ -297,7 +298,7 @@ epic: quality-report-2026-12
 | DV-6 | major | fixed | — | 052a659e (#1106), PLAN-07 #15. Was: metrics-integration.adoc:77,80,96 use the counter name without operations. |
 | DV-7 | major | fixed | — | 3d3ae043 (#1096), PLAN-02 #23. Was: BearerTokenResponseFactory.java:132-238 sends application/json against COMMONS-11 (doc/commons/requirements.adoc:243-249). |
 | DV-10 | minor | fixed | — | faa2117f (#1113), PLAN-12 #8. Was: native-image-configuration.adoc:95-96, 144-145 and 156-158 are unchanged. |
-| DV-11 | minor | open | PLAN-06 #15 | token-decryption.adoc:94 embeds the diagram that shows a key endpoint and a rotation manager. |
+| DV-11 | minor | fixed | PLAN-06 #15 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | DV-13 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #12. Was: classpath: values remain at testing-configuration.adoc:24 and 216, the extension README:152, the integration-test README:498 and IssuerConfig Javadoc. |
 | DV-14 | minor | fixed | — | Closed by #1055 (0ce73653): quarkus-config-doc.adoc:33, JwtPropertyKeys.java:259-260 and IssuerConfig.java:149-150, 552-553, 581-583 say azp and name the fallback switch. |
 | DV-15 | minor | fixed | — | 8696934d (#1115), PLAN-04 #25. Was: multi-issuer-setup.adoc:73 keeps the realm_access step as a comment and :97 splits wids. |
@@ -326,13 +327,13 @@ epic: quality-report-2026-12
 | Finding | Severity | Verdict | Owner | Evidence |
 |---------|----------|---------|-------|----------|
 | SA-1 | major | elsewhere | epic `client-framework-aspects`, PLAN-22 and its open defect "SA-1, second part" | Not staged here; the operator said it is being worked on. |
-| SA-2 | major | open | PLAN-06 #19 | AccessTokenValidationPipeline.java:173-196 returns a cached token without any key lookup. |
+| SA-2 | major | fixed | PLAN-06 #19 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | SA-3 | major | partly | PLAN-10 #37 | e0f5e886 (#1094) did the part of PLAN-02 #16; left: the BFF side. |
 | SA-4 | major | fixed | — | e0f5e886 (#1094), PLAN-02 #17. Was: BearerCredentials.java:74 knows only Bearer and DpopProofValidator.java:140-173 never looks at the scheme. |
-| SA-5 | minor | open | PLAN-06 #10 | DpopReplayProtection is an in-memory store created per TokenValidator (TokenValidator.java:408). |
-| SA-7 | minor | open | PLAN-06 #12 | JweDecryptionConfig builder (build at line 186) checks no key size. |
-| SA-8 | info | open | PLAN-06 #15 | token-decryption.adoc says nothing on plain tokens staying accepted or on re-wrapping. |
-| SA-9 | info | open | PLAN-06 #18 | JwkKey.java:44 drops private members while reading, so nothing can report them. |
+| SA-5 | minor | fixed | PLAN-06 #10 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| SA-7 | minor | fixed | PLAN-06 #12 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| SA-8 | info | fixed | PLAN-06 #15 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| SA-9 | info | fixed | PLAN-06 #18 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | SB-1 | major | fixed | — | b3afb108 (#1095), PLAN-01 #2. Was: FlowContext.java:57-81 has no issuer field. |
 | SB-2 | minor | open | PLAN-10 #25 | SessionLogout.java:85-95 hands the tokens to the caller's metadata without an issuer check. |
 | SB-3 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #3. Was: No operation read compares ProviderMetadata.issuer with the configuration (for example RevocationClient.java:151-160). |
@@ -347,10 +348,10 @@ epic: quality-report-2026-12
 | SC-4 | minor | open | PLAN-10 #36 | BearerTokenProducer.java:401-407 builds JsonWebToken from the request token only, never from the session. |
 | SC-5 | minor | fixed | — | 2a1c4868 (#1087): `@Typed(JsonWebToken.class)` at BearerTokenProducer.java:409; BffInjectedTokenScopeBootTest and BffInjectedTokenAcceptedBootTest inject both types and start. Was PLAN-02 #20; read at a0e00357. |
 | SD-1 | minor | fixed | — | 656295c9 (#1114), PLAN-04 #14. Was: IssuerConfigCache.java:60 and :221-247 wait 5 seconds with no limit on waiters. |
-| SD-2 | minor | open | PLAN-06 #6 | DpopProofValidator.java:325 verifies the signature before the thumbprint comparison at line 339. |
+| SD-2 | minor | fixed | PLAN-06 #6 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | SD-3 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #14. Was: DiscoveryResolver.java:207-237 bounds size only and catches no StackOverflowError. |
 | SD-4 | minor | fixed | — | e0f5e886 (#1094), PLAN-02 #6. Was: CustomAccessLogFilter.java:216-241 builds a backtracking regex and matches an uncut path. |
-| SD-5 | minor | open | PLAN-06 #5 | DpopProofValidator.java:465-471 logs and throws the raw htu and request URI, sanitised only. |
+| SD-5 | minor | fixed | PLAN-06 #5 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | SD-6 | minor | fixed | — | 656295c9 (#1114), PLAN-04 #16. Was: EgressPolicy.java:154-159 says an unresolvable host reaches nothing internal; no commons document mentions a proxy. |
 | SD-7 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #11. Was: BackChannelHttp.java:368-376 and CallbackHandler.java:78-81 log at DEBUG; IdTokenValidationBridge.java:138-139,184 log nothing. |
 | SD-8 | info | open | PLAN-08 #2 | DpopProofValidator.java:435-437 counts and throws without a log record. |
@@ -377,35 +378,35 @@ epic: quality-report-2026-12
 | TF-3 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #2. Was: No unit test reads the iss flag from a document or exchanges with a matching iss under it. |
 | TF-4 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #5. Was: PkceChallengeTest.java:57-82 and CodeInjectionTest.java:58-69 assert no length. |
 | TF-5 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #16. Was: ParClientTest.java:184-215 (#1045) now catches the status mutant; left: a refused status with a valid request_uri and the size message assert (230-241). |
-| TF-6 | minor | open | PLAN-09 #6 | test-strategy.adoc:195-260 still states what the named tests do not do. |
+| TF-6 | minor | fixed | PLAN-09 #6 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | TF-7 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #17. Was: ClientConfigurationTest.java:408-409 uses a urn value that the scheme check already refuses. |
 | TF-8 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #6. Was: CallbackParametersTest.java:72-100 sends plain names only. |
 | TF-9 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #2. Was: No test refuses a hostile iss and asserts the escaped log line. |
-| TF-10 | minor | open | PLAN-09 #10 | ResourceIndicatorWireFormatTest.java:529-541 compares parameter names only. |
+| TF-10 | minor | fixed | PLAN-09 #10 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | TF-11 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #26. Was: ParsedChallengeParserMethodsTest.java:64-80 asserts only that two methods agree. Moved from PLAN-01 #20 on 2026-12-29. |
 | TF-12 | minor | fixed | — | b3afb108 (#1095), PLAN-01 #16. Was: ParClientTest.java:117-155 compares the mock constant with pushed values. |
-| TF-13 | minor | open | PLAN-09 #11 | The sweep test files are unchanged since ea244474. |
-| TF-14 | info | open | PLAN-09 #12 | Cases such as DiscoveryAdversarialTest.java:87-103 and ClientCredentialsFlowTest.java:179 assert the type only. |
+| TF-13 | minor | fixed | PLAN-09 #11 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
+| TF-14 | info | fixed | PLAN-09 #12 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | TF-15 | info | fixed | — | b3afb108 (#1095), PLAN-01 #7. Was: WiredFlowHttpsTest.java:64-65 keeps the comment about a missing SSLContext seam. |
 | TF-16 | info | fixed | — | b3afb108 (#1095), PLAN-01 #7. Was: WiredFlowTestSupport.java:170-197 keeps three uncalled methods and CachingDiscoveryResolverSupport.java:91-99 keeps awaitParked. |
 | TL-1 | major | fixed | — | ce47fb3f (#1100), PLAN-05 #16. Was: StoredTokenTest has no case with a bound or newly named subject. |
 | TL-2 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #22. Was: UserInfoClientTest has no DPoP case and BackChannelOriginRoutingTest.java:235 checks htu only. |
 | TL-3 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #17. Was: TokenStoreTest.java:236 still relies on a barrier race against InMemoryTokenStore.java:58-64. |
-| TL-4 | minor | open | PLAN-09 #1 | token-sheriff-client/pom.xml:354-389 lists fifteen classes without the manager, StoredToken, RevocationClient and WriteOutcome. |
+| TL-4 | minor | fixed | PLAN-09 #1 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | TL-5 | minor | fixed | — | 3ce1238f (#1107), PLAN-05 #24. Was: UserInfoClientTest.java:117-126 answers the 401 with no userinfo body. |
-| TL-6 | minor | open | PLAN-09 #2 | RefreshTestSupport.java:136-213 and TokenLifecycleManagerApplyRefreshTest.java:312 doubles record the token only. |
-| TL-7 | minor | open | PLAN-09 #2 | RefreshFamilyReseedTest.java:174 uses a recording client; the throwing double is used only in RefreshAdversarialTest. |
-| TL-8 | minor | open | PLAN-09 #2 | RefreshTestSupport.java:107 metadata always carries a revocation endpoint. |
+| TL-6 | minor | fixed | PLAN-09 #2 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
+| TL-7 | minor | fixed | PLAN-09 #2 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
+| TL-8 | minor | fixed | PLAN-09 #2 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | TL-9 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #9. Was: PrivateKeyJwtAuthTest.java:130-138 and DpopProofGeneratorTest.java:116-124 assert presence only. |
 | TL-10 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #10. Was: ClientSecretAuthTest.java:91-108 uses letter strings and RefreshFlowScopeOverrideTest.java:365 expects the unencoded form. |
-| TL-11 | minor | open | PLAN-09 #3 | The test files the finding names are unchanged since ea244474. |
+| TL-11 | minor | fixed | PLAN-09 #3 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | TL-12 | minor | fixed | — | Fixed by b3d51a25 (#1053): RefreshSaveFailureManagerTest.java:75-127 fails the leader with an Error while a caller has joined. |
 | TL-13 | minor | fixed | — | ce47fb3f (#1100), PLAN-05 #14. Was: IdTokenValidationBridgeTest is unchanged since ea244474 and still derives at_hash with the production rule. |
-| TL-14 | minor | open | PLAN-09 #5 | BackChannelHostnameVerificationTest.java:207 and WiredFlowHttpsTest.java:169-189 do not check the cause. |
+| TL-14 | minor | fixed | PLAN-09 #5 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 | TL-15 | info | fixed | — | ce47fb3f (#1100), PLAN-05 #10. Was: PemKeyPairLoaderContentTest.java:179-180 covers only invalid characters; PemKeyPairLoader.java:484-486 and 521-523 have no case. |
-| TL-16 | info | open | PLAN-09 #5 | PostLogoutRedirectAttackDatabaseTest.java:73-81 still expects any RuntimeException from an exact set lookup. |
-| TL-17 | info | open | PLAN-09 #3 | RefreshAdversarialTest.java:216-262 still uses a start latch instead of the join hook. |
-| TL-18 | minor | open | PLAN-09 #4 | Comparisons are exact (e.g. SubBindingValidator.java:65) and no client test has a case-only or trailing-space near miss. |
+| TL-16 | info | fixed | PLAN-09 #5 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
+| TL-17 | info | fixed | PLAN-09 #3 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
+| TL-18 | minor | fixed | PLAN-09 #4 | #1121 (`61e9f66a`), `landings/PLAN-09.md`. |
 
 ## test-review-session-quarkus.adoc
 
@@ -453,17 +454,17 @@ epic: quality-report-2026-12
 
 | Finding | Severity | Verdict | Owner | Evidence |
 |---------|----------|---------|-------|----------|
-| TA-1 | major | open | PLAN-06 #4 | DpopProofValidatorTest.java:408 shouldRejectInvalidSignature builds a request without URI and method. |
+| TA-1 | major | fixed | PLAN-06 #4 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | TA-2 | major | open | PLAN-08 #4 | TokenSignatureValidatorAlgorithmTest.java:119 runs without the three ECDSA algorithms. |
-| TA-3 | major | open | PLAN-06 #14 | WiredNegativePathAttackTest.java:130 uses a validator without compression enabled. |
+| TA-3 | major | fixed | PLAN-06 #14 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | TA-4 | major | open | PLAN-08 #5 | AuthorizedPartyValidatorTest has no case with the client_id fallback on and a foreign client_id. |
-| TA-5 | minor | open | PLAN-06 #5 | A search of the tests found no assertion of the missing htu claim alone. |
-| TA-6 | minor | open | PLAN-06 #6 | DpopProofValidatorTest.java:355 tests staleness at 600 seconds and the validator reads the system time. |
-| TA-7 | minor | open | PLAN-06 #3 | JWKSKeyLoaderExtendedTest.java:105 still uses a key without n and e. |
-| TA-8 | minor | open | PLAN-06 #2 | JwkKeyHandlerTest.java:281 still accepts invented off-curve coordinates. |
+| TA-5 | minor | fixed | PLAN-06 #5 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| TA-6 | minor | fixed | PLAN-06 #6 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| TA-7 | minor | fixed | PLAN-06 #3 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
+| TA-8 | minor | fixed | PLAN-06 #2 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | TA-9 | minor | open | PLAN-08 #3 | DecodedJwtTest.java:141 still asserts that the signature is printed. |
 | TA-10 | minor | open | PLAN-08 #15 | TokenBuilderTest.java:439 still asserts inside executor.submit without reading the Future. |
-| TA-11 | minor | open | PLAN-06 #21 | AccessTokenCacheTest.java:744 still only asserts that shutdown does not throw. |
+| TA-11 | minor | fixed | PLAN-06 #21 | #1122 (`947c391b`), `landings/PLAN-06.md`. |
 | TA-12 | minor | open | PLAN-08 #6 | Report search not repeated per item; no production or test change to these branches since ea244474. |
 | TA-13 | minor | open | PLAN-08 #7 | OffsetDateTimeMapper.java:55 still uses longValue and AccessTokenRequest.java:71 replaces header values by case-insensitive put. |
 | TA-14 | minor | open | PLAN-08 #16 | NonValidatingJwtParserTest.java:224, :254 and :895 still assert only a non-null event type. |

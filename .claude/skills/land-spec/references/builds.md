@@ -48,7 +48,8 @@
   `-Pintegration-tests`, `-Pjfr` or `-Pbenchmark` among them: it then starts only when no other build runs, and no other
   build starts while it runs, over all repositories and both routes. Parallel heavy builds can exhaust the memory of
   the machine, and the kernel then kills one. While it waits it holds no slot, and the wait does not count against
-  `--timeout`; in process it waits at most 30 minutes and then reports `run_alone_wait_expired`. Its result reads
+  `--timeout`; in process it waits at most 30 minutes and then reports `run_alone_wait_expired`: the
+  build never started, so submit it again, after a look at `queue`. Its result reads
   `no_parallel: true` when the flag applied. In process, run such a build as a background command of Bash, since its
   wait and its build pass the Bash timeout of 600000; a routed one returns within its bound.
 - A routed build does not take the environment of the call: a result with `env_not_applied` names the variables
@@ -58,6 +59,8 @@
   has no learned duration, and run it as a background command of Bash.
 - When `queue` lists builds that run beside yours, give `"verify -Ppre-commit"` `--timeout 1800` at once: the learned
   bound comes from a quieter machine and can end such a build as `timeout` with no test failed.
+- `Port already bound: 8081` in a boot test of a Quarkus module is no result of the change: many of these tests use the
+  default test port, and a build of another session held it. Run the build once more with `--no-parallel`.
 - `timeout_source: floor` in a result says that the measured duration was short and the least bound applied, 300 s for
   Maven: a loaded machine exceeds it. An in-process retry with a bound above
   540 runs as a background command of Bash, because the Bash timeout of 600000 ends it in the foreground; a routed build

@@ -55,6 +55,12 @@ run on Java 21. Use only Java 21 language and API there (`token-sheriff-validati
   name rules out a Keycloak that takes the connection and does not answer. The same holds for the
   other ports the message can name. Check the port with a container of the stack up
   (`KEEP_STACK_ON_FAILURE=true`): `curl -k -m 6 https://localhost:1090/health/ready`.
+- With Rancher Desktop on WSL, such a dead port can come from a forwarding rule that a stopped stack left behind:
+  it sends the port to a container that is gone. With no stack running, list the rules (this only reads):
+  `wsl.exe -d rancher-desktop -- sh -c 'nsenter -t "$(pidof -s dockerd)" -n iptables -t nat -S DOCKER'`. A rule for
+  a port no running container publishes (`docker ps`) is stale. Removing exactly that rule (`-D` in place of `-A`)
+  brought the ports back without a restart. Ask the user before you remove one or restart Rancher Desktop: all
+  sessions share the Docker VM.
 
 Details, including how the container user writes its logs (test script changes under `umask 077`):
 `token-sheriff-quarkus-parent/token-sheriff-quarkus-integration-tests/README.adoc`.
@@ -130,8 +136,9 @@ The sanctioned forms and their sites: `doc/developer/openrewrite-markers.adoc`.
   topic into `{Original}{Topic}Test` siblings (at most one package-private `{Original}Support` fixture), with
   no assertion changed and the same test count before and after.
 - Coverage: the SonarCloud new-code quality gate in CI is the authority. The module-wide rule (instruction
-  and branch at 0.80) runs only with `-Pcoverage`, a local diagnostic. The five refresh-path classes of
-  `token-sheriff-client` have a stricter per-class gate that fails a plain `./mvnw clean verify`.
+  and branch at 0.80) runs only with `-Pcoverage`, a local diagnostic. The refresh-path classes of
+  `token-sheriff-client`, listed in the `refresh-path-coverage-check` execution of its `pom.xml`, have a stricter
+  per-class gate that fails a plain `./mvnw clean verify`.
 - Before trusting a coverage gate or another check, prove that it can fail
   (`doc/client/specification/test-strategy.adoc`, "Coverage gates" and "Signal integrity"; they apply to
   every module).

@@ -38,15 +38,14 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 07, 11 and 12 have shipped, the other eight are staged. A plan is one
+- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped; PLAN-15 runs, the other five are staged. A plan is one
   pull request for one topic of one artifact, and numbers its deliverables through all parts.
-- PLAN-03, 04, 06, 08, 09 and 10 were read again on 2026-12-30 at `150d7497` where a cited file had changed; PLAN-12 and PLAN-13
-  were written at `239e656c`. The section "Re-Grounding Notes" of a spec counts before its deliverables.
-- Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next; both have shipped. PLAN-06 is free to start, PLAN-08
-  follows it. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole
-  source trees and is emitted beside another plan only on the operator's word.
-- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 13, PLAN-15 5. PLAN-04 (estimated 76)
-  needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.
+- The five staged specs were read again on 2027-01-02 at `947c391b` where a cited file had changed. The section "Re-Grounding Notes" of a spec counts before its deliverables.
+- Order: PLAN-14 and PLAN-08 are free to start. PLAN-13 waits for PLAN-15 and shares 16 files with PLAN-10. PLAN-03 names whole source
+  trees and is emitted beside another plan only on the operator's word. PLAN-10 is held (Watches).
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-08 70, PLAN-10 86, PLAN-13 52, PLAN-14 10. PLAN-06 (estimated 67) took 79, PLAN-09
+  (estimated 81) took 91. Every spec tells its run to stop at a deliverable boundary before 100 files.
+> ↪ Archived to history.md § "Order and sizes of the queue, replaced on 2027-01-02" — the order before PLAN-06 and PLAN-09 landed
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
 - PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
   It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
@@ -193,6 +192,23 @@ Rules of the epic, set by the operator on 2026-12-25:
   ledger has landed. Staged as PLAN-15. One is open: #1118 (`dsl-json` 2.2.0), red in one test that rests on a defect of 2.1.0.
 - 2027-01-01 — PLAN-14 holds three unrelated small topics in one pull request. That is an exception to "one topic of one artifact", made by
   the operator's answers of 2026-12-31 and 2027-01-01. PLAN-13 waits for PLAN-15.
+- 2027-01-01 — The operator: PLAN-06 and PLAN-15 run; emit PLAN-09 beside them, "2 files is no problem". The two files shared with PLAN-15
+  are `token-sheriff-client/pom.xml` and `TokenResponseAdversarialTest`; one ADR is shared with PLAN-06. This makes three plans in
+  flight, once, on that word; the limit of the epic stays 2.
+- 2027-01-02 — PLAN-09 landed as #1121 (`61e9f66a`) with all 12 deliverables, PLAN-06 as #1122 (`947c391b`) with all 21. `landings/` has
+  both records. `findings-disposition.md`: 121 open, 9 partly, 277 fixed.
+- 2027-01-02 — PLAN-09 also repaired the unstable `BffLoginSpecIT`, on the operator's word to its run. Deliverable 3 of PLAN-14 is taken out;
+  PLAN-14 now has three deliverables, and the `glob` update is the third.
+- 2027-01-02 — Answers of the operator to the run of PLAN-06: a key that names `alg` verifies that algorithm only (VC-6); the key is looked
+  up on every cache hit (SA-2); RSA keys have at most 8192 and 32 bits (SD-2); a published private member is only reported (SA-9).
+- 2027-01-02 — Cleanup. 217 claims of the five staged specs are stamped at `947c391b`. Those that cite a changed file were read again; the
+  others keep their verdict. What #1121 and #1122 did or moved is in the notes of each spec. The remedy for the dead host ports is a
+  note of PLAN-03.
+- 2027-01-02 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 34 issues, and the
+  plans left change the modules that hold them) and on `jjwt` (97; alert 146 names no fixed version) stay. The stale sentence on "five
+  refresh-path classes" in `AGENTS.md` is carried by PLAN-03, deliverable 21 (96). SC-2 and `SECURITY.md` were decided before.
+- 2027-01-02 — `handle-open`, answer of the operator on the gate gap of `TokenEndpointClient` (L3-1 of PLAN-09): into PLAN-13, as
+  deliverable 8. With this every item of the run is put to the operator.
 
 ## Open Defects
 
@@ -206,7 +222,9 @@ Rules of the epic, set by the operator on 2026-12-25:
 > ↪ Archived to history.md § "Landing messages without a token figure, PLAN-04 and PLAN-12 among them" — the lane does not observe the figure; nothing else is missing
 > ↪ Archived to history.md § "Defect staged as PLAN-14 on 2026-12-31" — L3-1 of PLAN-12 is the subject of PLAN-14
 
-> ↪ Archived to history.md § "Defect taken into PLAN-14 on 2027-01-01" — the unstable `BffLoginSpecIT` is deliverable 3 of PLAN-14
+> ↪ Archived to history.md § "Defect taken into PLAN-14 on 2027-01-01" — the unstable `BffLoginSpecIT` was fixed by #1121 (PLAN-09), so PLAN-14 no longer holds it
+
+> ↪ Archived to history.md § "Defect taken into PLAN-13 on 2027-01-02" — the gate gap of `TokenEndpointClient` is deliverable 8 of PLAN-13
 
 ## Watches
 
@@ -217,24 +235,18 @@ Rules of the epic, set by the operator on 2026-12-25:
   emitted — re-check at every `next`.
   [decided 2026-12-29: keep waiting, PLAN-10 is held; see Decisions]
   [keep: open_item — SC-2 is still open, and the watch gates the emission of PLAN-10]
-- Sonar: 103 issues are open on `main` (read 2026-12-31; 38 on 2026-12-30). Many are `java:S7467`; in the Java 21 module
-  `token-sheriff-validation` it cannot be met with `_`. Every spec tells its run to fix the ones in the files it changes. After the
+- Sonar: 34 issues are open on `main` at `947c391b` (read 2027-01-02; 103 on 2026-12-31): 19 in the client, 6 in the session module, 9 in
+  the Quarkus extensions, none in `token-sheriff-validation`. 26 of them are `java:S7467`. Every spec tells its run to fix the ones in the files it changes. After the
   last plan of a module has landed, read what is left and stage a small plan for it, or record why it stays — re-check at every
-  landing. [decided 2026-12-31: keep watching; see Decisions]
-- Host port 1090 of the build machine: the session of PLAN-07 found it dead on 2026-12-30 beside a healthy Keycloak container. The
-  orchestrator's own read the same evening proves nothing, because no stack was running. Check it with the stack up (`AGENTS.md`,
-  One Integration Stack per Machine); if it is dead, Rancher Desktop or WSL needs a restart. Closes with the first local
-  integration run that starts. Still dead for the runs of PLAN-12 and PLAN-04 (2026-12-31, ports 1090 and 1443); neither had a
-  local integration run.
-  [keep: open_item — the port fault of the build machine is still there]
-  [decided 2026-12-31: keep watching; see Decisions]
+  landing. [decided 2027-01-02: keep watching; see Decisions]
+> ↪ Archived to history.md § "Watch on the host ports, settled on 2027-01-02" — cause and remedy are known, local runs start again
 - Not work of a plan, decided by the operator on 2026-12-29: issues #358 (done by #375, no Java file on `main` names the
   adapter or `HttpServletRequest`) and #182 (a limit of the IDE, names the old prefix `sheriff.oauth.*`) stay open on GitHub.
   Do not ask again.
 - Dependabot alert 146 (`jjwt-impl` up to 0.13.0, high): no fixed version existed on 2026-12-27. PLAN-03 raises it if
-  one exists when it starts — re-check at every `next`. Last read 2026-12-31: the alert names no fixed version.
-  [decided 2026-12-31: keep watching; see Decisions]
+  one exists when it starts — re-check at every `next`. Last read 2027-01-02: the alert names no fixed version.
+  [decided 2027-01-02: keep watching; see Decisions]
 > ↪ Archived to history.md § "Memory limits of the native build, settled on 2026-12-30" — `maven run --env` exists; runbook and specs name it
-> ↪ Archived to history.md § "Watch taken into PLAN-14 on 2027-01-01" — the `glob` alert 151 is deliverable 4 of PLAN-14
+> ↪ Archived to history.md § "Watch taken into PLAN-14 on 2027-01-01" — the `glob` alert 151 is deliverable 3 of PLAN-14
 
 <!-- condensed: history.md -->
