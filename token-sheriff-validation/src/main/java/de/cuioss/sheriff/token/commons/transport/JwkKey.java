@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  * {@link #getXCoordinateAsBytes()})
  * <p>
  * {@code use} and {@code key_ops} say what a key is published for, see {@link #isForSignatureVerification()}.
- * A member of the wrong JSON type makes its own key unusable and leaves the other keys of a set alone.
+ * One of them with the wrong JSON type makes its own key unusable and leaves the other keys of a set alone.
  * Private members are not read: {@link #hasPrivateMember()} tells that one was there.
  * <p>
  * The kty field is nullable to support permissive JSON parsing - business rule

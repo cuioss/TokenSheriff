@@ -30,8 +30,8 @@ import java.util.List;
  * <p>
  * Every method starts at the first character of a value and stops at its last one, as a DSL-JSON reader has
  * to; {@code JsonReader.skip()} would also consume the token behind the value. Nothing here is recursive, and
- * the text that is read over is not buffered. Only a number with more digits than the parser takes still fails
- * the document.
+ * the text that is read over is not buffered. What is no JSON, a string longer than the parser takes where
+ * the text is kept, and a number with more digits than it takes still fail the document.
  *
  * @since 1.0
  */
