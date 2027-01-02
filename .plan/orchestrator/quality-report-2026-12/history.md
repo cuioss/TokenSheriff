@@ -261,3 +261,94 @@ Rules of the epic, set by the operator on 2026-12-25:
 - `glob` below 15.0.14 in the deployment module of the validation extension (Dependabot alert 151, low): its update run is red on
   `main`, because Dependabot's path would downgrade `babel-jest`. It needs a newer `babel-jest` or an override — re-check at every
   `next`.
+
+## Choices of the plans that have shipped, moved on 2027-01-02
+
+From `open-decisions.md`, unchanged. Each plan was built to the default or to the answer its landing record names.
+
+### PLAN-04 validation-key-loading-and-configuration
+
+| Part | Finding | Default in the spec | Alternative |
+|------|---------|---------------------|-------------|
+| B | VS-1, VS-33 | Deadline derived from the existing timeouts | a new setting |
+| B | VS-4 | Each loader owns its executor; the public `getScheduledExecutorService` and `isOwnsExecutor` change meaning | reference counting |
+| C | VS-3, VS-7 | Refuse a second `build()` and a duplicate issuer identifier (new refusals) | warn only |
+| C | SD-1 | Fixed limit on waiters, no new API | configurable wait and limit, own event, 503 with Retry-After |
+| C | SX-6 | WARN above 300 s clock skew | refuse above a bound |
+| C | VS-8 | 256 KB for file and string key sets | pass the validator's `ParserConfig` through |
+| D | SD-6 | Document only | an off-by-default setting that refuses unresolvable names behind a proxy |
+| D | VS-22 | Include the fields in `equals` | remove the generated `equals` |
+| D | VS-21 | Refuse the second endpoint call | last call wins |
+| F | VS-5 | A new default method on the public `ClaimMapper` SPI | another design |
+| F | SX-12 | WARN when a standard mapper is replaced | refuse |
+| F | VS-16 | Drop `null` scope entries and split at spaces | reject both |
+| H | DV-21 | Move TokenSheriff-200 to the WARN range, so the identifier changes | keep it and note the real level |
+| H | VS-9 | Drop claims from `toString` of the content classes | narrow the threat model statement |
+| I | VS-23 | An absent claim counts as an empty list, so `providesX(empty)` turns from false to true | keep, and align the other method |
+
+### PLAN-05 client-token-endpoint-and-store
+
+| Part | Finding | Default in the spec | Alternative |
+|------|---------|---------------------|-------------|
+| A | CL-1 | Change the public `TokenEndpointClient.requestToken` signature | a preferred overload (ADR-0006 rules it out) |
+| B | CL-11 | Keep the header `typ` as `JWT` | `client-authentication+jwt` |
+| B | CL-24 | State in the Javadoc that the mTLS binding is not checked | compare `cnf.x5t#S256` |
+| C | SB-5 | Started logins: document sticky routing | an export/restore API |
+| C | SB-6 | `dpop_jkt`: document as not sent | implement |
+| D | CL-3 | A new public accessor in `token-sheriff-validation` for the verified algorithm of an encrypted ID token | another source of the algorithm |
+| D | CL-3 | Ed448: refuse with a message that names the algorithm | compute it (may need a dependency) |
+| D | CL-20 | Check `at_hash` on refresh | record the exception in CLIENT-21 |
+| E | CL-7 | Document that the caller removes ended sessions | give the default store a bound and a maximum age |
+| F | CL-12 | Fix the parsing only | also an optional accessor (new public API) |
+| F | CL-13 | Retry once on the userinfo nonce | document the limit |
+| G | CF-11 | Read `DPoP` challenges (moved from PLAN-01) | state the limit |
+| G | CF-12 | Refuse an empty challenge in the `verify` methods, which changes CLIENT-34 (moved from PLAN-01) | keep |
+
+### PLAN-06 validation-keys-dpop-jwe
+
+| Part | Finding | Default in the spec | Alternative |
+|------|---------|---------------------|-------------|
+| A | VC-1 | Short EC coordinates stay accepted; a coordinate that does not fit the curve is a typed refusal | refuse short coordinates too |
+| B | SD-2 | Upper limits for RSA keys: 8192-bit modulus, 32-bit exponent; they also apply to key set keys | other limits |
+| C | SA-5 | Document the reach of the replay store | a public interface for a shared store |
+| D | SA-8 | Document only | a require-encryption setting |
+| D | VC-21, SA-7 | New refusals of padded tokens and of small decryption keys; an application with such a key no longer starts | warn only |
+| E | VC-6 | Require the exact algorithm when the JWK names `alg` | keep the RSA family rule (deliberate since #531, two tests pin it) and record it in an ADR |
+| E | SA-9 | A key set that publishes a private member: warn only | also skip the key |
+| E | VC-8 | The public record `JwkKey` gets `use` and `key_ops`; its constructor changes | — |
+| F | SA-2 | Check the key on every cache hit; needs a non-fetching default method on the public `JwksLoader` | drop cache entries on a key set change; or keep and document |
+
+### PLAN-07 quarkus-dev-ui-tests-guides
+
+| Part | Finding | Default in the spec | Alternative |
+|------|---------|---------------------|-------------|
+| H | QK-28 | Keep `quarkus-hibernate-validator` and `quarkus-config-yaml` and document why | remove the validator, keep YAML (the drafting pass would recommend this); consumers get both transitively today |
+| H | QK-29 | Extension status `preview` | `stable` |
+| I | SX-15 | Keep the Dependabot compose allow list, update digests by hand | widen the allow list beyond Keycloak |
+
+### PLAN-09 client-tests-documents-javadoc
+
+| Part | Finding | Default in the spec | Alternative |
+|------|---------|---------------------|-------------|
+| A | TL-4 | Add four classes to the CI coverage gate and change its guard test | state the exclusion in ADR-0003 |
+
+## Watch on the host ports, settled on 2027-01-02
+
+- Host port 1090 of the build machine: the session of PLAN-07 found it dead on 2026-12-30 beside a healthy Keycloak container. The
+  orchestrator's own read the same evening proves nothing, because no stack was running. Check it with the stack up (`AGENTS.md`,
+  One Integration Stack per Machine); if it is dead, Rancher Desktop or WSL needs a restart. Closes with the first local
+  integration run that starts. Still dead for the runs of PLAN-12 and PLAN-04 (2026-12-31, ports 1090 and 1443); neither had a
+  local integration run.
+  [keep: open_item — the port fault of the build machine is still there]
+  [decided 2026-12-31: keep watching; see Decisions]
+- Settled: local integration runs start again (PLAN-09 at `7ed4e483`, PLAN-15 at `37f3ad69`). The cause is known: when a stack is stopped,
+  a DNAT rule for its port can stay in the `nat` table of `dockerd` (distribution `rancher-desktop`), and the port is dead. A restart
+  of Rancher Desktop helps until the next stop; deleting the stale rule helps at once. PLAN-03 puts that into `AGENTS.md`.
+
+## Order and sizes of the queue, replaced on 2027-01-02
+
+- Order, on the operator's word of 2026-12-30: PLAN-12 and PLAN-04 next; both have shipped. PLAN-06 is free to start, PLAN-08
+  follows it. PLAN-09 and PLAN-13 share about 40 files and never run together; PLAN-13 and PLAN-10 share 16. PLAN-03 names whole
+  source trees and is emitted beside another plan only on the operator's word.
+- Size. Files per plan, estimated: PLAN-03 89, PLAN-06 67, PLAN-08 70, PLAN-09 81, PLAN-10 86, PLAN-13 50, PLAN-14 13, PLAN-15 5. PLAN-04 (estimated 76)
+  needed 143 in two pull requests. Every spec tells its run to stop at a deliverable boundary before 100 files.

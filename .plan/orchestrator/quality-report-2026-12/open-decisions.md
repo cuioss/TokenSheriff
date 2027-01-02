@@ -8,9 +8,10 @@ epic: quality-report-2026-12
 > To choose differently, say so before the plan is launched, and the orchestrator changes the spec. An answered row moves to
 > `epic.md` § Decisions.
 
-## After the landings of PLAN-01 and PLAN-02
+## Shipped plans
 
-Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
+Nothing is open for PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12. Their tables are in `history.md` § "Choices of the plans that have shipped,
+moved on 2027-01-02"; what was chosen is in `landings/`.
 
 ## PLAN-03 build-benchmark-release
 
@@ -36,66 +37,6 @@ Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
 | H | SX-11 | Drop `benchmarking-common` from the BOM (API Sheriff may rely on the entry) | trust a given certificate (public API change); stop publishing |
 | H | SX-14 | Which versions get security fixes, for `SECURITY.md`: the operator gives it | — |
 
-## PLAN-04 validation-key-loading-and-configuration
-
-| Part | Finding | Default in the spec | Alternative |
-|------|---------|---------------------|-------------|
-| B | VS-1, VS-33 | Deadline derived from the existing timeouts | a new setting |
-| B | VS-4 | Each loader owns its executor; the public `getScheduledExecutorService` and `isOwnsExecutor` change meaning | reference counting |
-| C | VS-3, VS-7 | Refuse a second `build()` and a duplicate issuer identifier (new refusals) | warn only |
-| C | SD-1 | Fixed limit on waiters, no new API | configurable wait and limit, own event, 503 with Retry-After |
-| C | SX-6 | WARN above 300 s clock skew | refuse above a bound |
-| C | VS-8 | 256 KB for file and string key sets | pass the validator's `ParserConfig` through |
-| D | SD-6 | Document only | an off-by-default setting that refuses unresolvable names behind a proxy |
-| D | VS-22 | Include the fields in `equals` | remove the generated `equals` |
-| D | VS-21 | Refuse the second endpoint call | last call wins |
-| F | VS-5 | A new default method on the public `ClaimMapper` SPI | another design |
-| F | SX-12 | WARN when a standard mapper is replaced | refuse |
-| F | VS-16 | Drop `null` scope entries and split at spaces | reject both |
-| H | DV-21 | Move TokenSheriff-200 to the WARN range, so the identifier changes | keep it and note the real level |
-| H | VS-9 | Drop claims from `toString` of the content classes | narrow the threat model statement |
-| I | VS-23 | An absent claim counts as an empty list, so `providesX(empty)` turns from false to true | keep, and align the other method |
-
-## PLAN-05 client-token-endpoint-and-store
-
-| Part | Finding | Default in the spec | Alternative |
-|------|---------|---------------------|-------------|
-| A | CL-1 | Change the public `TokenEndpointClient.requestToken` signature | a preferred overload (ADR-0006 rules it out) |
-| B | CL-11 | Keep the header `typ` as `JWT` | `client-authentication+jwt` |
-| B | CL-24 | State in the Javadoc that the mTLS binding is not checked | compare `cnf.x5t#S256` |
-| C | SB-5 | Started logins: document sticky routing | an export/restore API |
-| C | SB-6 | `dpop_jkt`: document as not sent | implement |
-| D | CL-3 | A new public accessor in `token-sheriff-validation` for the verified algorithm of an encrypted ID token | another source of the algorithm |
-| D | CL-3 | Ed448: refuse with a message that names the algorithm | compute it (may need a dependency) |
-| D | CL-20 | Check `at_hash` on refresh | record the exception in CLIENT-21 |
-| E | CL-7 | Document that the caller removes ended sessions | give the default store a bound and a maximum age |
-| F | CL-12 | Fix the parsing only | also an optional accessor (new public API) |
-| F | CL-13 | Retry once on the userinfo nonce | document the limit |
-| G | CF-11 | Read `DPoP` challenges (moved from PLAN-01) | state the limit |
-| G | CF-12 | Refuse an empty challenge in the `verify` methods, which changes CLIENT-34 (moved from PLAN-01) | keep |
-
-## PLAN-06 validation-keys-dpop-jwe
-
-| Part | Finding | Default in the spec | Alternative |
-|------|---------|---------------------|-------------|
-| A | VC-1 | Short EC coordinates stay accepted; a coordinate that does not fit the curve is a typed refusal | refuse short coordinates too |
-| B | SD-2 | Upper limits for RSA keys: 8192-bit modulus, 32-bit exponent; they also apply to key set keys | other limits |
-| C | SA-5 | Document the reach of the replay store | a public interface for a shared store |
-| D | SA-8 | Document only | a require-encryption setting |
-| D | VC-21, SA-7 | New refusals of padded tokens and of small decryption keys; an application with such a key no longer starts | warn only |
-| E | VC-6 | Require the exact algorithm when the JWK names `alg` | keep the RSA family rule (deliberate since #531, two tests pin it) and record it in an ADR |
-| E | SA-9 | A key set that publishes a private member: warn only | also skip the key |
-| E | VC-8 | The public record `JwkKey` gets `use` and `key_ops`; its constructor changes | — |
-| F | SA-2 | Check the key on every cache hit; needs a non-fetching default method on the public `JwksLoader` | drop cache entries on a key set change; or keep and document |
-
-## PLAN-07 quarkus-dev-ui-tests-guides
-
-| Part | Finding | Default in the spec | Alternative |
-|------|---------|---------------------|-------------|
-| H | QK-28 | Keep `quarkus-hibernate-validator` and `quarkus-config-yaml` and document why | remove the validator, keep YAML (the drafting pass would recommend this); consumers get both transitively today |
-| H | QK-29 | Extension status `preview` | `stable` |
-| I | SX-15 | Keep the Dependabot compose allow list, update digests by hand | widen the allow list beyond Keycloak |
-
 ## PLAN-08 validation-refusals-tests-documents
 
 | Part | Finding | Default in the spec | Alternative |
@@ -103,12 +44,6 @@ Nothing is open. The answers are in `epic.md` § Decisions (2026-12-29).
 | A | VC-5 | Refuse `crit` with `UNSUPPORTED_ALGORITHM`; the public record `JwtHeader` gets a component | a new event |
 | A | SD-8 | A new public event type for a configured issuer without keys (reaches the two exception mappers for Quarkus) | reuse an existing event |
 | F | DV-36 | The number for the throughput lower bound in VALIDATION-12.5: the operator gives it | — |
-
-## PLAN-09 client-tests-documents-javadoc
-
-| Part | Finding | Default in the spec | Alternative |
-|------|---------|---------------------|-------------|
-| A | TL-4 | Add four classes to the CI coverage gate and change its guard test | state the exclusion in ADR-0003 |
 
 ## PLAN-10 session-bff-client-extension
 

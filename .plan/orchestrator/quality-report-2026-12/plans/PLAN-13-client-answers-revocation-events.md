@@ -10,7 +10,8 @@ workstream: WS-02
 >
 > **Size.** One pull request, about 50 files. If it grows past the limit, deliverables 5 and 6 are the second one.
 >
-> **Grounding.** Every OBSERVED claim was read at `239e656c` (2026-12-30). No defect was reproduced by a run.
+> **Grounding.** Every OBSERVED claim was read at `239e656c` (2026-12-30), and again at `947c391b` (2027-01-02) where a cited file
+> had changed. No defect was reproduced by a run.
 
 ## Objective
 
@@ -97,9 +98,10 @@ and resolved; the pull request names every id.
 
 - Every check keeps failing closed. A revocation or a count that fails never turns a refusal into a success and never replaces
   its exception.
-- Next free numbers: client WARN 127, CLIENT-42.
+- Next free numbers at `947c391b`: client WARN 127, CLIENT-42. PLAN-10 names the same; whichever lands second takes the next ones.
 - A new overload that production code prefers must not bypass an override of a consumer (ADR-0006).
-- The refresh-path coverage gate of `token-sheriff-client` holds for five classes; run a full `./mvnw clean verify`.
+- The refresh-path coverage gate of `token-sheriff-client` holds for 19 entries since #1121, and its guard refuses a new class of the
+  refresh path that is neither gated nor exempted with a reason; run a full `./mvnw clean verify`.
 - A security-expert review of the changed lines runs before the merge.
 - Write the failing test of a defect first. A defect that does not reproduce is dropped and named in the inbox message.
 - Behaviour a consumer can notice is named in the pull request and in the inbox message, so the orchestrator can write the
@@ -119,19 +121,19 @@ and resolved; the pull request names every id.
 ## Claim Labels
 
 - OBSERVED: no mapped type of the repository reads its members by name — a search for `hashMatch` at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/` found nothing
-  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No hashMatch in any Java file of main
+  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No hashMatch in any Java file of main
 - HYPOTHESIS: DSL-JSON binds a single member of a colliding name — confirm/refute with the test of deliverable 1 at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/token/TokenResponse.java` (verify-at-outline)
-  - verdict: unverifiable | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Reported by the session that built PLAN-05; not run here
+  - verdict: unverifiable | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Reported by the session that built PLAN-05; not run here
 - OBSERVED: the code flow reads no refresh token of a refused answer and calls no revocation — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/AuthorizationCodeFlow.java` (lines 500 to 560)
-  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No catch and no revocation in the exchange; issuedRefreshToken() is read in RefreshFlow.java:510 only
+  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: No catch and no revocation in the exchange; issuedRefreshToken() is read in RefreshFlow.java:488 only
 - OBSERVED: the coordinator validates without `at_hash` — read at `token-sheriff-session/src/main/java/de/cuioss/sheriff/token/session/SessionRefreshCoordinator.java` § `writeRecord` (line 336)
-  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: validateRefreshedIdToken(newIdToken); IdTokenValidationBridge says the caller owes the check
+  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: validateRefreshedIdToken(newIdToken); IdTokenValidationBridge says the caller owes the check
 - OBSERVED: a malformed endpoint URL is chained with the message of the JDK — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` § `applyEgressControl` (line 348)
-  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:348 chains the cause; the handler creation adds e.getMessage() at 336
+  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: BackChannelHttp.java:348 chains the cause; the handler creation adds e.getMessage() at 336
 - OBSERVED: the client engine counts nothing — read at `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/internal/BackChannelHttp.java` (line 266) and `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/flow/CallbackHandler.java`
-  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
+  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: The only counter is the one of cui-http, created and thrown away; the shared counter is imported for EventType only
 - OBSERVED: the collector of the validation extension registers every event type — read at `token-sheriff-quarkus-parent/token-sheriff-validation-quarkus/src/main/java/de/cuioss/sheriff/token/quarkus/metrics/JwtMetricsCollector.java` (lines 133 and 231)
-  - verdict: corroborated | checked_at: 8696934d | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Loops over EventType.values()
+  - verdict: corroborated | checked_at: 947c391b | by: quality-report-2026-12/cleanup | rescoped: n/a | evidence: Loops over EventType.values()
 
 ## Expected Surface
 
