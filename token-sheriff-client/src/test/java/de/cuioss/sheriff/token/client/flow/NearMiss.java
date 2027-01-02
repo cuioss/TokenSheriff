@@ -27,16 +27,16 @@ public enum NearMiss {
 
     /** The right value with its first letter in the other case. */
     OTHER_CASE {
-        @Override
-        public String of(String value) {
-            int index = (int) value.chars().takeWhile(c -> !Character.isLetter(c)).count();
-            char letter = value.charAt(index);
-            char otherCase = Character.isUpperCase(letter)
-                    ? Character.toLowerCase(letter)
-                    : Character.toUpperCase(letter);
-            return value.substring(0, index) + otherCase + value.substring(index + 1);
-        }
-    },
+    @Override
+    public String of(String value) {
+        int index = (int) value.chars().takeWhile(c -> !Character.isLetter(c)).count();
+        char letter = value.charAt(index);
+        char otherCase = Character.isUpperCase(letter)
+                ? Character.toLowerCase(letter)
+                : Character.toUpperCase(letter);
+        return value.substring(0, index) + otherCase + value.substring(index + 1);
+    }
+},
 
     /** The right value with a space at its end. */
     TRAILING_SPACE {

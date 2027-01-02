@@ -199,7 +199,7 @@ class TokenResponseAdversarialTest {
                 "{\"access_token\":\"" + oversizeToken + "\",\"token_type\":\"Bearer\"}", uriBuilder);
 
         assertTrue(refusal.getMessage().contains("it holds a string above "
-                + ClientConfiguration.DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH + " characters"),
+                        + ClientConfiguration.DEFAULT_BACK_CHANNEL_STRING_MAX_LENGTH + " characters"),
                 "the refusal names the bound, but was: " + refusal.getMessage());
     }
 
@@ -297,8 +297,8 @@ class TokenResponseAdversarialTest {
         assertAll("a body past the answer size limit is an unknown, never a scope refusal",
                 () -> assertEquals(TransportException.class, thrown.getClass()),
                 () -> assertTrue(thrown.getMessage().startsWith("Token endpoint request failed: Response body "
-                        + "exceeds maximum allowed size of "
-                        + ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE + " bytes"),
+                                + "exceeds maximum allowed size of "
+                                + ClientConfiguration.DEFAULT_BACK_CHANNEL_RESPONSE_MAX_SIZE + " bytes"),
                         "the refusal names the size limit, but was: " + thrown.getMessage()));
     }
 
