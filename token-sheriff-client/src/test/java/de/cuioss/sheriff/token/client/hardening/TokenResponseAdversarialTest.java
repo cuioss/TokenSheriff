@@ -141,8 +141,10 @@ class TokenResponseAdversarialTest {
         assertEquals("Token endpoint response is missing the access_token", refusal.getMessage());
     }
 
+    /** The last value is 2 to the power of 65 plus 3600: cut to 64 bits, it would read as one hour. */
     @ParameterizedTest(name = "expires_in = {0}")
-    @ValueSource(strings = {"\"soon\"", "300.5", "true", "{\"seconds\":300}", "[300]", "99999999999999999999"})
+    @ValueSource(strings = {"\"soon\"", "300.5", "true", "{\"seconds\":300}", "[300]", "99999999999999999999",
+            "36893488147419106832"})
     @DisplayName("Should refuse a wrong-typed or out-of-range expires_in")
     void shouldRefuseWrongTypedExpiresIn(String expiresIn, URIBuilder uriBuilder) {
         RedeemedResponseException refusal =
@@ -174,14 +176,18 @@ class TokenResponseAdversarialTest {
     }
 
     /**
-     * The last row repeats no name: {@code x_a4pl3de} has the 32-bit FNV-1a hash of {@code access_token},
-     * by which the generated converter binds a member, so it would be read as the access token.
+     * The generated converter binds a member by the 32-bit FNV-1a hash of its name with its escapes
+     * resolved. The third row writes {@code access_token} with an escape. The last two rows repeat no name:
+     * {@code x_a4pl3de} and {@code x\n4bdae39}, with the line feed, have the hash of {@code access_token},
+     * so each would be read as the access token.
      */
     @ParameterizedTest(name = "{1}")
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
             "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"access_token\":\"second\"} | access_token",
             "{\"access_token\":\"token\",\"token_type\":\"Bearer\",\"token_type\":\"DPoP\"} | token_type",
-            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"x_a4pl3de\":\"second\"} | x_a4pl3de"})
+            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"\\u0061ccess_token\":\"second\"} | access_token",
+            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"x_a4pl3de\":\"second\"} | x_a4pl3de",
+            "{\"access_token\":\"first\",\"token_type\":\"Bearer\",\"x\\n4bdae39\":\"second\"} | x\\n4bdae39"})
     @DisplayName("Should refuse a response that repeats a member, by its name or by the hash of its name")
     void shouldRefuseRepeatedMember(String body, String reported, URIBuilder uriBuilder) {
         RedeemedResponseException thrown = assertRedeemedFailure(body, uriBuilder);
@@ -226,19 +232,18 @@ class TokenResponseAdversarialTest {
     }
 
     /**
-     * The last two rows repeat no name. Their second name has the hash of {@code error} under one of the
-     * two hash functions the generated converter binds by: {@code e\rror} under the one that drops the
-     * backslash of an escape, which binds every member after one in an unexpected place, and
-     * {@code x\naiymr17} under the one over the bytes of the document, which binds the member after
-     * {@code error} in first place. Without the refusal the converter reads {@code invalid_grant} from
-     * both, and the answer is a rejected credential.
+     * The third row writes the second {@code error} with an escape. The last two rows repeat no name:
+     * {@code x_l3ugev1} and {@code x\nh4oplsz}, with the line feed, have the hash of {@code error}, by which
+     * the generated converter binds a member. Without the refusal the converter reads {@code invalid_grant}
+     * from each of the three, and the answer is a rejected credential.
      */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
             "{\"error\":\"temporarily_unavailable\",\"error\":\"invalid_grant\"}",
             "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}",
-            "{\"other\":1,\"error\":\"temporarily_unavailable\",\"e\\rror\":\"invalid_grant\"}",
-            "{\"error\":\"temporarily_unavailable\",\"x\\naiymr17\":\"invalid_grant\"}"})
+            "{\"error\":\"temporarily_unavailable\",\"\\u0065rror\":\"invalid_grant\"}",
+            "{\"error\":\"temporarily_unavailable\",\"x_l3ugev1\":\"invalid_grant\"}",
+            "{\"error\":\"temporarily_unavailable\",\"x\\nh4oplsz\":\"invalid_grant\"}"})
     @DisplayName("Should not read a 4xx error body repeating the error member as a rejected credential")
     void shouldNotRejectCredentialOnDuplicateErrorMember(String body, URIBuilder uriBuilder) {
         moduleDispatcher.respondWith(400, body);
