@@ -38,7 +38,7 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped; PLAN-14 and PLAN-15 run, the other four are staged. A plan is one
+- 16 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped; PLAN-14 and PLAN-15 run, the other five are staged. A plan is one
   pull request for one topic of one artifact, and numbers its deliverables through all parts.
 - The five staged specs were read again on 2027-01-02 at `947c391b` where a cited file had changed. The section "Re-Grounding Notes" of a spec counts before its deliverables.
 - Order: PLAN-08 is free to start. PLAN-13 waits for PLAN-15 and shares 16 files with PLAN-10. PLAN-03 names whole source
@@ -47,8 +47,10 @@ Rules of the epic, set by the operator on 2026-12-25:
   (estimated 81) took 91. Every spec tells its run to stop at a deliverable boundary before 100 files.
 > ↪ Archived to history.md § "Order and sizes of the queue, replaced on 2027-01-02" — the order before PLAN-06 and PLAN-09 landed
 > ↪ Archived to history.md § "Queue annotations replaced on 2026-12-30" — the order and sizes before PLAN-05 and PLAN-07 landed
-- PLAN-10 is the only plan whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
-  It is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
+- PLAN-16 comes from no finding: seams a standalone BFF application lacks, on the operator's word of 2027-01-02. It shares most of its files
+  with PLAN-10 and never runs beside it. It is emitted on the operator's word only, as PLAN-10 is. Proposed order: before PLAN-10.
+- PLAN-10 and PLAN-16 are the only plans whose surface holds main code of the BFF extension, of its deployment module, or `doc/bff/`.
+  PLAN-10 is emitted on the operator's word only (Watches). Its part L (deliverables 36 to 38) finishes SC-4, SA-3 and CF-2
   there.
 - BF-27 and SE-2 have the same cause in two modules; both are in PLAN-10 (parts D and I) under the one rule
   the operator decided on 2026-12-29: at most half of the total for one caller.
@@ -213,6 +215,9 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2027-01-02 — The ledger landed as #1124 (`46ed5913`). #1123 (`81c47275`) had landed before it and corrected `AGENTS.md`: the sentence on
   "five refresh-path classes" and the remedy for the dead host ports. Both notes of PLAN-03 are adjusted.
 - 2027-01-02 — PLAN-14 emitted beside PLAN-15, on the operator's word of the same day ("land and emit"). The two share no file.
+- 2027-01-02 — The operator: write a spec for the gaps that keep a project such as Audit Notary from being a standalone BFF server, after a
+  check of the other orchestrators. Nobody builds them: not this epic, not the three archived ones, not API Sheriff, not Audit Notary. Staged as
+  PLAN-16 (five deliverables) and not folded into PLAN-10, which is near the size limit, is held, and bars new public API.
 
 ## Open Defects
 
@@ -234,8 +239,8 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 > ↪ Archived to history.md § "Watches settled at the cleanup of 2026-12-27" — SA-1 has landed, `client-framework-aspects` is closed, and the report copy is on `main`
 
-- SC-2 is not staged in this epic; the operator decides on it. PLAN-10 is the only plan whose surface holds main code of
-  `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before it is
+- SC-2 is not staged in this epic; the operator decides on it. PLAN-10 and PLAN-16 are the only plans whose surface holds main code of
+  `token-sheriff-quarkus-parent/token-sheriff-bff-quarkus/`, of its deployment module, or `doc/bff/`: ask the operator before either is
   emitted — re-check at every `next`.
   [decided 2026-12-29: keep waiting, PLAN-10 is held; see Decisions]
   [keep: open_item — SC-2 is still open, and the watch gates the emission of PLAN-10]
