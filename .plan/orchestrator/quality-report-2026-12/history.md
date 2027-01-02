@@ -343,7 +343,7 @@ From `open-decisions.md`, unchanged. Each plan was built to the default or to th
   [decided 2026-12-31: keep watching; see Decisions]
 - Settled: local integration runs start again (PLAN-09 at `7ed4e483`, PLAN-15 at `37f3ad69`). The cause is known: when a stack is stopped,
   a DNAT rule for its port can stay in the `nat` table of `dockerd` (distribution `rancher-desktop`), and the port is dead. A restart
-  of Rancher Desktop helps until the next stop; deleting the stale rule helps at once. PLAN-03 puts that into `AGENTS.md`.
+  of Rancher Desktop helps until the next stop; deleting the stale rule helps at once. `AGENTS.md` says so since #1123.
 
 ## Order and sizes of the queue, replaced on 2027-01-02
 

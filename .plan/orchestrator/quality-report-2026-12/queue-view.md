@@ -4,7 +4,7 @@
 
 ## START HERE
 
-**Resume anchor**: PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped and are archived. PLAN-15 (#1120) runs; the limit is 2, so one slot is free. No operator decision is open except SC-2. Next action: land the ledger, then emit PLAN-14 (free, no shared file with PLAN-15). After that PLAN-08, which is free as well; PLAN-13 follows PLAN-15; PLAN-03 only beside another plan on the operator's word; PLAN-10 is held until the operator decides on SC-2.
+**Resume anchor**: PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped and are archived. PLAN-15 (#1120) runs. PLAN-14 is emitted on 2027-01-02 and waits for the operator to start it; with both, the limit of 2 is reached. No operator decision is open except SC-2. Next action: when the operator says PLAN-14 runs, set it to running; when a landing message of PLAN-14 or PLAN-15 arrives, analyze. Next to emit is PLAN-08 (free), or PLAN-13 once PLAN-15 has landed; PLAN-03 only beside another plan on the operator's word; PLAN-10 is held until the operator decides on SC-2.
 **Phase**: orchestrating
 **Archived**: 9 rows in queue/archive/, 9 files in plans/archive/ and 1 charters in workstreams/archive/
 **Running**:

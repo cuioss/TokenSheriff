@@ -202,13 +202,17 @@ Rules of the epic, set by the operator on 2026-12-25:
 - 2027-01-02 — Answers of the operator to the run of PLAN-06: a key that names `alg` verifies that algorithm only (VC-6); the key is looked
   up on every cache hit (SA-2); RSA keys have at most 8192 and 32 bits (SD-2); a published private member is only reported (SA-9).
 - 2027-01-02 — Cleanup. 217 claims of the five staged specs are stamped at `947c391b`. Those that cite a changed file were read again; the
-  others keep their verdict. What #1121 and #1122 did or moved is in the notes of each spec. The remedy for the dead host ports is a
-  note of PLAN-03.
+  others keep their verdict. What #1121 and #1122 did or moved is in the notes of each spec. The remedy for the dead host ports
+  is in `AGENTS.md` since #1123.
 - 2027-01-02 — `handle-open`, decided by the orchestrator above the threshold of 90: the watches on Sonar (95; 34 issues, and the
   plans left change the modules that hold them) and on `jjwt` (97; alert 146 names no fixed version) stay. The stale sentence on "five
   refresh-path classes" in `AGENTS.md` is carried by PLAN-03, deliverable 21 (96). SC-2 and `SECURITY.md` were decided before.
 - 2027-01-02 — `handle-open`, answer of the operator on the gate gap of `TokenEndpointClient` (L3-1 of PLAN-09): into PLAN-13, as
   deliverable 8. With this every item of the run is put to the operator.
+
+- 2027-01-02 — The ledger landed as #1124 (`46ed5913`). #1123 (`81c47275`) had landed before it and corrected `AGENTS.md`: the sentence on
+  "five refresh-path classes" and the remedy for the dead host ports. Both notes of PLAN-03 are adjusted.
+- 2027-01-02 — PLAN-14 emitted beside PLAN-15, on the operator's word of the same day ("land and emit"). The two share no file.
 
 ## Open Defects
 

@@ -511,14 +511,13 @@ file were read. Where a note below differs from one above, the note below counts
 - No deliverable is done or made wrong.
 - Deliverable 21: the client gate has 19 entries now (`token-sheriff-client/pom.xml` lines 389 to 395), and its guard takes a class
   out only through a map with a reason, and refuses a stale entry (`RefreshPathCoverageGuardTest` lines 89 to 97 and 184 to 198). Use
-  that form for the session and BFF gates. `AGENTS.md` (lines 133 and 134) still says "five refresh-path classes": correct it.
+  that form for the session and BFF gates. `AGENTS.md` (lines 138 to 141) points to that list since
+  #1123 (`81c47275`); the other three gates are still not named there.
 - Deliverable 22: #1122 added a suppression site (`JwkKeyHandler.generatePublicKey`) to `openrewrite-markers.adoc` (lines 88 and 89).
 - Deliverable 25: new readers of untrusted input since #1122 are fuzz targets too: `JsonStructureBounds`, `StrictBase64Url`,
   `JsonValueReader` and the converters for `use`, `key_ops` and private members. `DpopProofValidator` changed.
 - Deliverable 15: a cache hit looks up the signing key since #1122. Older numbers of the hit path do not compare.
-- From the landing of PLAN-06, for the part on `AGENTS.md`: "no further run repairs it" holds, but the cause of the dead host ports
-  1090 and 1443 is known. A stale DNAT rule stays in the `nat` table of `dockerd` (distribution `rancher-desktop`) after a stack is
-  stopped. A restart of Rancher Desktop helps until the next stop; deleting the rule helps at once. Add that to the section.
+- `AGENTS.md` names the cause of the dead host ports and the remedy since #1123; nothing is left to do for it here.
 
 ## Claim Labels
 
