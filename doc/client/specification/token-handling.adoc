@@ -393,8 +393,8 @@ token* is the refresh token still live at the authorization server before any re
 for. Both methods refuse a `null` presented token with a `NullPointerException` and a blank one with an
 `IllegalArgumentException`.
 
-The rows are in xref:../requirements.adoc#_refresh_disposition_rows[CLIENT-38], which is the one place that
-lists them. That table is hand-authored and mirrors `RefreshDisposition` in
+The rows are in xref:../requirements.adoc#_refresh_disposition_rows[CLIENT-38], which is the one document
+that lists them. That table is hand-authored and mirrors `RefreshDisposition` in
 `token-sheriff-client/src/main/java/de/cuioss/sheriff/token/client/lifecycle/RefreshDisposition.java`, so a
 row changed in the class must be changed there in the same change. The `REDEEMED`
 rows take their surviving token from `RefreshRedemption.survivingRefreshToken(presented)`: the successor

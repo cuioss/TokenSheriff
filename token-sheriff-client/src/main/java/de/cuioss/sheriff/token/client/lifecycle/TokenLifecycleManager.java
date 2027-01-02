@@ -691,7 +691,7 @@ public class TokenLifecycleManager {
      *       session is left untouched.</li>
      *   <li>A detected reuse revokes the replayed token and then the successor, and a clear is
      *       attempted.</li>
-     *   <li>A refusal before the server processed the request, or a refusal of the requested scope
+     *   <li>A failure without evidence that the server processed the grant, or a refusal of the requested scope
      *       ({@code invalid_scope}) or of a requested resource ({@code invalid_target}) before any grant was
      *       applied, leaves the session untouched.</li>
      * </ul>
@@ -794,8 +794,8 @@ public class TokenLifecycleManager {
      *                               invalid without redeeming it ({@code CREDENTIAL_REJECTED}) a clear
      *                               of the store entry and rotation family is attempted without a
      *                               revocation, there being no successor to name; when it redeemed
-     *                               without rotating, nothing is revoked or cleared; when the request
-     *                               is classified as never having reached redemption
+     *                               without rotating, nothing is revoked or cleared; when nothing shows
+     *                               that the server processed the grant
      *                               ({@code PRE_REDEMPTION}) the stored bundle is likewise left
      *                               untouched and the token is kept locally, although the server may
      *                               already have rotated it; and when the server refused the requested

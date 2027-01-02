@@ -139,8 +139,9 @@ declares that test-jar dependency (`classifier` `generators`, `scope` `test`) an
   `RefreshResultVerifierAdversarialTest`;
 * the key material / token helpers (`InMemoryKeyMaterialHandler`, `TestTokenHolder`).
 
-These dispatchers answer what the test scripted and never read the request: none of them compares a
-`code_verifier`, a client authentication or a `redirect_uri`. A test that claims something about the request
+These dispatchers answer what the test scripted. None of them checks the request: `WellKnownDispatcher` takes
+its base address from the request URL, and no dispatcher compares a `code_verifier`, a client authentication
+or a `redirect_uri`. A test that claims something about the request
 therefore reads the recorded request itself. Where a test needs an answer that depends on the request or on
 the number of calls, its class or its support class declares a dispatcher of its own.
 
@@ -218,7 +219,7 @@ component the hostile input directly, and asserts rejection:
   document without `S256`.
 
 | xref:../threat-model.adoc#T-CODE-INJECTION[T-CODE-INJECTION]
-| `ResourceIndicatorWireFormatTest.codeExchangeNoneConfigured` compares the whole token request of a code
+| `ResourceIndicatorWireFormatTest.codeExchangeNoneConfigured` compares the whole form body of a code
   exchange, the `code_verifier` of the flow's own context included. `CodeInjectionTest`: a code under
   the `state` of another flow is refused, and no two flows share `state`, `nonce` or verifier.
   `AuthorizationCodeFlowTest.shouldRejectNonceMismatch`: an ID token with another `nonce` is rejected. That
@@ -297,10 +298,12 @@ comparison). Rather than a handful of hand-picked payloads, drive the curated
 `de.cuioss.http.security.database` corpora (`OWASPTop10AttackDatabase`,
 `ApacheCVEAttackDatabase`, `ModSecurityCRSAttackDatabase`) through
 `@ArgumentsSource(...AttackDatabase.ArgumentsProvider.class)`. What is asserted depends on the input: the
-egress-path check, the `post_logout_redirect_uri` comparison and the `state` comparison refuse every payload.
+`post_logout_redirect_uri` comparison and the `state` comparison refuse every payload, and the token endpoint
+client refuses one sent as `token_type`.
 A parser of free text takes a payload as plain data, and rightly so; there the test compares the value it
 stored with the value it sent
-(`CallbackParametersAttackDatabaseTest.treatsAttackPayloadAsInertData`) or asserts that no payload adds a
+(`CallbackParametersAttackDatabaseTest.treatsAttackPayloadAsInertData`, and the sweeps over the token and the
+userinfo answer) or asserts that no payload adds a
 parameter (`AuthorizationRequestInjectionAttackDatabaseTest`). This keeps the adversarial corpus comprehensive
 and maintained upstream.
 
@@ -310,8 +313,8 @@ and claim trust are the xref:../../validation/requirements.adoc[validation] pipe
 (`COMMONS-1`–`COMMONS-9`); the client tests assert it *invokes* those and reacts correctly. The
 engine's *own* back-channel egress control, however — advertised-URL path validation, scheme /
 TLS refusal, and the bounded response read (xref:../architecture.adoc#_owned_back_channel_http[owned
-back-channel HTTP]) — is in-module and *is* tested here (an attack-database drive of the
-egress-path validation, plus non-TLS-endpoint refusal per client), not delegated away.
+back-channel HTTP]) — is in-module and *is* tested here (a traversal path in `RefusalRecordsTest` and
+`BackChannelOriginMappingTest`, plus non-TLS-endpoint refusal per client), not delegated away.
 
 == Integration layer — real Keycloak
 
@@ -471,7 +474,7 @@ xref:../requirements.adoc#CLIENT-12[CLIENT-12] does not meet that rule yet, and 
   called; the realm's own issuer passes
 
 | xref:../requirements.adoc#CLIENT-9[CLIENT-9] | T-CODE-INJECTION
-| `ResourceIndicatorWireFormatTest.codeExchangeNoneConfigured`: the whole token request equals the expected
+| `ResourceIndicatorWireFormatTest.codeExchangeNoneConfigured`: the whole form body equals the expected
   one, with the `code_verifier` of the context that started the flow
 | `AuthCodePkceSpecIT`: Keycloak refuses a code presented with a random verifier and with the verifier of
   another flow. The test sends these token requests with its own HTTP client, not through `exchange()`
@@ -544,8 +547,9 @@ xref:../requirements.adoc#CLIENT-12[CLIENT-12] does not meet that rule yet, and 
   drop, duplicate collapse and order, absent / blank `scope`, `realm` and sanitised
   `error_description`, duplicate `auth-param`, the 8192-character and 64-token bounds, a second
   scheme refused, statelessness; `InsufficientScopeChallengeAttackDatabaseTest`: line breaks, every
-  other C0 control character and `DEL` (HT accepted), the OWASP and ModSecurity corpora, broken
-  quoting — all refused without an exception
+  other C0 control character and `DEL` (HT accepted) and broken quoting are refused without an exception;
+  an OWASP or ModSecurity payload inside a valid challenge is stored only escaped, or refused for a control
+  character or the scope grammar
 | `InsufficientScopeChallengeSpecIT`: the public parser consumed from outside `token-sheriff-client`;
   an RFC 6750 §3.1 header parses, a second scheme, a line-break injection and a different `error`
   are refused (no OP emits `insufficient_scope` in a flow, so no Keycloak round trip)
@@ -567,7 +571,7 @@ xref:../requirements.adoc#CLIENT-12[CLIENT-12] does not meet that rule yet, and 
   reconciliation baseline, invalid overrides are refused before any request, the configuration is
   not mutated, concurrent calls keep their own sets,
   and the two-argument refresh form is unchanged
-| `PushedAuthorizationFlowSpecIT`: the pushed path against real Keycloak (capability-gated)
+| `PushedAuthorizationFlowSpecIT`: the pushed path against real Keycloak
 
 | xref:../requirements.adoc#CLIENT-19[CLIENT-19] | T-DISCOVERY-STALE, T-SSRF-ADVERTISED
 | `CachingDiscoveryResolverTest`: TTL freshness, defensive copies, jitter bounds (over 200 caches
@@ -765,7 +769,7 @@ xref:../requirements.adoc#CLIENT-12[CLIENT-12] does not meet that rule yet, and 
   pushes the step-up parameters through the PAR endpoint and returns a URL carrying only `client_id`
   and `request_uri`; no PAR endpoint is refused with `PushedAuthorizationEndpointMissingException`
   before any request
-| `PushedStepUpSpecIT` (capability-gated on PAR): the pushed step-up URL carries only `client_id` and
+| `PushedStepUpSpecIT`: the pushed step-up URL carries only `client_id` and
   the issued `request_uri`, and the login completes to a code bound to the step-up context through
   the production `CallbackHandler`. No unmet-`acr_values` case: Keycloak skips an unmapped,
   non-numeric `acr_values` value instead of refusing it (see the integration-tests module README)
@@ -906,9 +910,10 @@ complementary — no one of them subsumes another.
 
 *Why the scoped gate exists.* The SonarCloud new-code gate measures only what a PR touches, so a
 change that *removes* coverage from existing refresh-path lines is invisible to it. The
-`-Pcoverage` bundle gate is too coarse to see that change either: the module carries roughly as
-many branches of slack above its 0.80 floor as the entire refresh path has covered branches, so a
-total refresh-path coverage wipeout still clears the bundle floor. The blind spot is one of
+`-Pcoverage` bundle gate is too coarse to see that change either: the module carries more slack
+above its 0.80 floors than any single refresh-path class has covered code, so the loss of every test of
+one such class still clears the bundle floor (the figures are in the comment of the execution in
+`token-sheriff-client/pom.xml`). The blind spot is one of
 *granularity*, not threshold — hence a per-class rule over a named class list. The scoped gate and
 the SonarCloud gate answer different questions and neither replaces the other.
 

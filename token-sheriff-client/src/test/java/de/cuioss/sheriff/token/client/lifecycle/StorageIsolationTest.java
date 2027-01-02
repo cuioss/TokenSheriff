@@ -80,12 +80,13 @@ class StorageIsolationTest {
         }
 
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-        var start = new CyclicBarrier(THREADS);
+        var start = new CyclicBarrier(THREADS + 1);
+        List<Future<Integer>> gates = new ArrayList<>();
         List<Future<Optional<StoredToken>>> retrievals = new ArrayList<>();
         List<Future<Optional<StoredToken>>> removals = new ArrayList<>();
         try {
             for (int i = 0; i < THREADS; i++) {
-                pool.submit(() -> start.await(WAIT_SECONDS, TimeUnit.SECONDS));
+                gates.add(pool.submit(() -> start.await(WAIT_SECONDS, TimeUnit.SECONDS)));
             }
             kept.forEach((id, token) -> retrievals.add(pool.submit(() -> {
                 store.store(id, token);
@@ -95,6 +96,10 @@ class StorageIsolationTest {
                 store.store(id, token);
                 return store.remove(id);
             })));
+            start.await(WAIT_SECONDS, TimeUnit.SECONDS);
+            for (Future<Integer> gate : gates) {
+                gate.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            }
 
             assertEquals(optionals(kept), results(retrievals), "every session retrieves its own token");
             assertEquals(optionals(removed), results(removals), "every removal hands back its session's token");
