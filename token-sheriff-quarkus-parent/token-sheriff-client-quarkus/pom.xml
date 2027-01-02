@@ -34,7 +34,7 @@
             <version>${project.version}</version>
         </dependency>
         <!-- The exception mappers of this extension and the challenge filter of the BFF extension are
-             JAX-RS providers; no other dependency brings the API -->
+             JAX-RS providers, so the API is declared here and not left to another dependency -->
         <dependency>
             <groupId>jakarta.ws.rs</groupId>
             <artifactId>jakarta.ws.rs-api</artifactId>

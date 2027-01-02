@@ -143,6 +143,8 @@ import java.lang.annotation.Target;
  * <h2>Error Handling:</h2>
  * A failed validation throws a {@link jakarta.ws.rs.WebApplicationException} that carries the error response of
  * {@link de.cuioss.sheriff.token.quarkus.producer.BearerTokenResponseFactory}, whatever the method returns.
+ * That response is built by the JAX-RS implementation of the application. Without a REST stack there is none: a
+ * failed validation then ends in another exception, and the method does not run either.
  *
  * <h2>HTTP Response Codes:</h2>
  * <ul>

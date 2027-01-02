@@ -172,8 +172,9 @@
                         <!-- Two fork groups, each run in one reused JVM. The default execution runs the
                              plain test classes and excludes the JUnit tag "quarkus-boot"; the execution
                              "quarkus-boot-test" runs only the classes carrying that tag, that is, the
-                             classes that boot a Quarkus application (@QuarkusTest or a
-                             QuarkusExtensionTest field). A plain class therefore never shares a JVM with
+                             classes that boot a Quarkus application (@QuarkusTest, a
+                             QuarkusExtensionTest or QuarkusDevModeTest field, or a call of
+                             QuarkusBootstrap.builder()). A plain class therefore never shares a JVM with
                              a Quarkus application. SurefireForkGroupGuardTest fails when a class is in
                              the wrong group. The two executions run one after the other and write to
                              the same JaCoCo data file. A run with -Dtest is the one exception: the

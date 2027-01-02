@@ -28,14 +28,15 @@ import java.util.*;
 import static de.cuioss.sheriff.token.quarkus.TokenSheriffQuarkusLogMessages.ERROR;
 
 /**
- * Vertx-based implementation for resolving HTTP request data within Quarkus JAX-RS request contexts.
+ * Vertx-based implementation for resolving HTTP request data within an active CDI request context.
  *
  * <p>This implementation uses Vertx {@link HttpServerRequest} to access HTTP context directly,
  * reading headers from the Vertx MultiMap and URI/method from the Vertx request.</p>
  *
- * <p><strong>Usage:</strong> This resolver should only be used within active Quarkus JAX-RS request contexts.
- * Outside of REST requests, CDI will throw {@link jakarta.enterprise.inject.IllegalProductException}
- * because the underlying {@code @RequestScoped} HttpServerRequest producer cannot provide a valid instance.</p>
+ * <p><strong>Usage:</strong> This resolver works only where the CDI request context is active and the
+ * {@code CurrentVertxRequest} of Quarkus holds the request. A REST stack sees to both for its resources; a plain
+ * Vert.x route does neither, and CDI then throws an exception instead of handing out a request, for example
+ * {@link jakarta.enterprise.inject.IllegalProductException} when the context is active and holds no request.</p>
  *
  * <p><strong>CDI Usage:</strong></p>
  * <pre>{@code

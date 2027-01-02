@@ -290,6 +290,18 @@ xref:../../doc/adr/0026-Orphaned_or_unresolvable_extension_configuration_fails_s
   through SmallRye Health.
 * The exception mappers (`application/problem+json` rendering) and the access-log filter are registered for RESTEasy Classic (`quarkus-resteasy`) only. Applications on Quarkus REST (RESTEasy Reactive) do not get the `application/problem+json` mapping or the access-log filter automatically.
 * Native image: reflection and run-time initialization are configured automatically; see xref:../doc/configuration/native-image-configuration.adoc[Native Image Configuration].
+* An application without a REST stack gets the JAX-RS API (`jakarta.ws.rs-api`) from this extension, and no
+  implementation of it. It starts, and `TokenValidator` and the health checks work. The access-log
+  filter and the exception mappers have no effect there. Such an application
+  injects `TokenValidator` and answers a refusal itself. `@BearerAuth` still runs the method for a valid token only,
+  with two limits:
+
+** The HTTP answer of a refusal is built by a JAX-RS implementation. Without one a refused call ends in an
+   exception, a server error in place of the `400`, `401` or `403`, and `BearerTokenResult.createErrorResponse()`
+   fails the same way.
+** The token is read from the current request of CDI. A REST stack hands the request over, a plain Vert.x route does
+   not: there the call is refused with a valid token as well, unless the route activates the request context and sets
+   `CurrentVertxRequest`.
 
 == Related Documentation
 
