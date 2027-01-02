@@ -15,6 +15,7 @@
  */
 package de.cuioss.sheriff.token.client.flow;
 
+import de.cuioss.sheriff.token.client.internal.BackChannelHttp;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -81,7 +82,9 @@ class TlsRefusalsTest {
         };
     }
 
-    private static TransportException failure(IOException cause) {
-        return new TransportException("token endpoint request failed", cause);
+    /** The failure as the client throws it: {@link BackChannelHttp#sanitised} replaces the exception of the JDK. */
+    private static TransportException failure(IOException reported) {
+        IOException cause = BackChannelHttp.sanitised(reported);
+        return new TransportException("Token endpoint request failed: " + cause.getMessage(), cause);
     }
 }

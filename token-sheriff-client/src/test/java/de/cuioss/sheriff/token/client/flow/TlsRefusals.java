@@ -37,6 +37,12 @@ public final class TlsRefusals {
     /** How often an exchange runs at most until its failure names a reason. */
     static final int MAX_ATTEMPTS = 5;
 
+    /**
+     * The message of a closed channel. The client chains no exception of the JDK but a replacement, whose message is
+     * the class name of an exception without a message ({@code BackChannelHttp.sanitised}).
+     */
+    private static final String CLOSED_CHANNEL = ClosedChannelException.class.getSimpleName();
+
     private TlsRefusals() {
         // utility class
     }
@@ -63,7 +69,7 @@ public final class TlsRefusals {
     private static boolean isClosedChannel(Throwable failure) {
         for (Throwable current = failure; current != null;
              current = current.getCause() == current ? null : current.getCause()) {
-            if (current instanceof ClosedChannelException) {
+            if (CLOSED_CHANNEL.equals(current.getMessage())) {
                 return true;
             }
         }
