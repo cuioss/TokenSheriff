@@ -36,10 +36,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigInteger;
-import java.security.KeyFactory;
-import java.security.KeyFactorySpi;
+import java.security.*;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.ECFieldFp;
@@ -126,7 +126,7 @@ class UnusableKeyRefusalTest {
         }
 
         @ParameterizedTest
-        @CsvSource({"P-256", "P-384", "P-521"})
+        @ValueSource(strings = {"P-256", "P-384", "P-521"})
         @DisplayName("Should refuse a point off the curve")
         void shouldRefusePointOffTheCurve(String curve) {
             JwkKey valid = validEcJwk(curve);
@@ -263,7 +263,7 @@ class UnusableKeyRefusalTest {
                     .build();
 
             try (TokenValidator validator = assertDoesNotThrow(
-                    () -> TokenValidator.builder().issuerConfig(issuerConfig).build())) {
+                         () -> TokenValidator.builder().issuerConfig(issuerConfig).build())) {
                 assertNotNull(validator);
                 assertAll(
                         () -> assertEquals(LoaderStatus.OK, issuerConfig.getJwksLoader().getLoaderStatus()),
@@ -359,22 +359,22 @@ class UnusableKeyRefusalTest {
         }
 
         @Override
-        protected java.security.PublicKey engineGeneratePublic(KeySpec keySpec) {
+        protected PublicKey engineGeneratePublic(KeySpec keySpec) {
             throw failure;
         }
 
         @Override
-        protected java.security.PrivateKey engineGeneratePrivate(KeySpec keySpec) {
+        protected PrivateKey engineGeneratePrivate(KeySpec keySpec) {
             throw failure;
         }
 
         @Override
-        protected <T extends KeySpec> T engineGetKeySpec(java.security.Key key, Class<T> keySpec) {
+        protected <T extends KeySpec> T engineGetKeySpec(Key key, Class<T> keySpec) {
             throw failure;
         }
 
         @Override
-        protected java.security.Key engineTranslateKey(java.security.Key key) {
+        protected Key engineTranslateKey(Key key) {
             throw failure;
         }
     }

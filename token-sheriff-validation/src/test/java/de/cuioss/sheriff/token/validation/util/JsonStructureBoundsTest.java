@@ -24,7 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** {@link JsonStructureBounds}: the limits at their edges, and the texts that could mislead the scan. */
 @DisplayName("The structural limits of a JSON text")

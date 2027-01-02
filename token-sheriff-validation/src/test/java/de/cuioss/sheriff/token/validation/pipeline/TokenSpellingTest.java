@@ -27,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -102,7 +103,7 @@ class TokenSpellingTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"1", "31622400", "9223340480089942007"})
+    @ValueSource(longs = {1L, 31622400L, 9223340480089942007L})
     @DisplayName("Should refuse an exp beyond the largest date with a typed error")
     void shouldRefuseExpirationBeyondTheCalendar(long beyond) {
         var request = AccessTokenRequest.of(token(largestEpochSecond() + beyond, false, false));

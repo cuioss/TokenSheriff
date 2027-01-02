@@ -16,7 +16,6 @@
 package de.cuioss.sheriff.token.commons.transport;
 
 import com.dslplatform.json.CompiledJson;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
