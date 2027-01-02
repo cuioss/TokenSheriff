@@ -246,7 +246,7 @@ public class AuthorizationRequestBuilder {
                 .orElseThrow(() -> new ClientProtocolException(
                         "provider metadata is missing the authorization endpoint"));
         // A non-TLS authorization endpoint would expose state/nonce/PKCE and the resulting code to a
-        // network observer (L5); cleartext http is tolerated only for an explicit local test setup.
+        // network observer; cleartext http is tolerated only for an explicit local test setup.
         EndpointSchemePolicy.requireTls(authorizationEndpoint, "authorization endpoint",
                 configuration.isAllowInsecureHttp());
         if (!metadata.supportsS256()) {

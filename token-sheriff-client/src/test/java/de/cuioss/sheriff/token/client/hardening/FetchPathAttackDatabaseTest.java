@@ -21,7 +21,10 @@ import de.cuioss.http.security.database.ModSecurityCRSAttackDatabase;
 import de.cuioss.http.security.database.OWASPTop10AttackDatabase;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
+import de.cuioss.sheriff.token.client.flow.RedeemedResponseException;
 import de.cuioss.sheriff.token.client.flow.TokenEndpointClient;
+import de.cuioss.sheriff.token.client.token.TokenResponse;
+import de.cuioss.sheriff.token.commons.error.ErrorTextSanitizer;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
@@ -34,7 +37,9 @@ import lombok.Getter;
 import mockwebserver3.MockResponse;
 import mockwebserver3.RecordedRequest;
 import okhttp3.Headers;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 
@@ -42,22 +47,20 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Hardening sweep — drives the full {@code http.security} attack corpora through the token-endpoint
- * <em>fetch</em> parsing path and asserts it fails closed ({@code CLIENT-25}, {@code CLIENT-29}) —
- * deliverable 10.
+ * Hardening sweep — drives the {@code http.security} attack corpora through the members of a token
+ * endpoint answer and asserts that each payload stays inert ({@code CLIENT-25}, {@code CLIENT-29}).
  * <p>
- * Every adversarial response body — injection, traversal, encoding-evasion, oversized — is rejected
- * by {@link TokenEndpointClient}: it never yields a trusted {@code TokenResponse}, but raises a
- * {@link TransportException} instead. The engine adds no bespoke transport; the response is parsed
- * through the commons DSL-JSON pipeline and treated as untrusted until proven well-formed.
+ * A payload that is no JSON is refused before any member is read, so each one is embedded as a JSON
+ * string in an otherwise valid answer. {@link TokenEndpointClient} then stores it exactly as it was sent
+ * or refuses it with a reason the test names.
  */
 @EnableTestLogger
 @EnableGeneratorController
 @EnableMockWebServer
-@DisplayName("Fetch-path fail-closed against http.security attack corpora")
+@DisplayName("Token endpoint answers carrying http.security attack payloads")
 class FetchPathAttackDatabaseTest {
 
     /** The secret of every fixture that names a shared-secret method; its value plays no part. */
@@ -68,36 +71,93 @@ class FetchPathAttackDatabaseTest {
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an OWASP Top 10 attack payload served as a token response body")
-    void rejectsOwaspAttackBodies(AttackTestCase testCase, URIBuilder uriBuilder) {
-        assertFetchFailsClosed(testCase.attackString(), uriBuilder);
+    @DisplayName("Should read an OWASP Top 10 payload in a token response as inert text or refuse it by its reason")
+    void containsOwaspPayloads(AttackTestCase testCase, URIBuilder uriBuilder) {
+        assertPayloadContained(testCase.attackString(), uriBuilder);
     }
 
     @ParameterizedTest
     @ArgumentsSource(ApacheCVEAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an Apache CVE attack payload served as a token response body")
-    void rejectsApacheCveAttackBodies(AttackTestCase testCase, URIBuilder uriBuilder) {
-        assertFetchFailsClosed(testCase.attackString(), uriBuilder);
+    @DisplayName("Should read an Apache CVE payload in a token response as inert text or refuse it by its reason")
+    void containsApacheCvePayloads(AttackTestCase testCase, URIBuilder uriBuilder) {
+        assertPayloadContained(testCase.attackString(), uriBuilder);
     }
 
     @ParameterizedTest
     @ArgumentsSource(ModSecurityCRSAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject a ModSecurity CRS attack payload served as a token response body")
-    void rejectsModSecurityAttackBodies(AttackTestCase testCase, URIBuilder uriBuilder) {
-        assertFetchFailsClosed(testCase.attackString(), uriBuilder);
+    @DisplayName("Should read a ModSecurity CRS payload in a token response as inert text or refuse it by its reason")
+    void containsModSecurityPayloads(AttackTestCase testCase, URIBuilder uriBuilder) {
+        assertPayloadContained(testCase.attackString(), uriBuilder);
     }
 
-    private void assertFetchFailsClosed(String attackBody, URIBuilder uriBuilder) {
-        moduleDispatcher.serve(attackBody);
-        var config = config();
-        var client = new TokenEndpointClient(config);
-        String tokenEndpoint = uriBuilder.addPathSegment("token").buildAsString();
-        Map<String, String> formParameters = Map.of("grant_type", "client_credentials");
-        Map<String, String> requestHeaders = Map.of();
+    @Test
+    @DisplayName("Should accept the embedding token response around benign values")
+    void shouldAcceptTheEmbeddingResponse(URIBuilder uriBuilder) {
+        String accessToken = Generators.letterStrings(20, 40).next();
+        String refreshToken = Generators.letterStrings(20, 40).next();
+        moduleDispatcher.serve(200, tokenResponse(accessToken, "Bearer", refreshToken));
 
-        assertThrows(TransportException.class,
-                () -> client.requestToken(tokenEndpoint, formParameters, requestHeaders),
-                "an adversarial token response body must never yield a trusted token");
+        TokenResponse response = request(tokenEndpoint(uriBuilder));
+
+        assertAll("positive control: the response that carries the payloads is valid",
+                () -> assertEquals(accessToken, response.accessToken),
+                () -> assertEquals("Bearer", response.tokenType),
+                () -> assertEquals(refreshToken, response.refreshToken));
+    }
+
+    @Test
+    @DisplayName("Should refuse a body that is no JSON before it is read as a token response")
+    void shouldRefuseABodyThatIsNoJson(URIBuilder uriBuilder) {
+        moduleDispatcher.serve(200, "<script>" + Generators.letterStrings(5, 20).next() + "</script>");
+        String tokenEndpoint = tokenEndpoint(uriBuilder);
+
+        var refusal = assertThrows(RedeemedResponseException.class, () -> request(tokenEndpoint));
+
+        assertTrue(refusal.getMessage().startsWith("Failed to parse token endpoint response: not valid JSON"),
+                "the refusal names its reason, but was: " + refusal.getMessage());
+    }
+
+    /**
+     * Places the payload in three members of a token endpoint answer that is valid apart from it. As the
+     * tokens it is stored as it was sent, as the {@code token_type} it is refused as unsupported, and as
+     * the {@code error} of a {@code 400} it is no code the client acts on.
+     */
+    private void assertPayloadContained(String payload, URIBuilder uriBuilder) {
+        String tokenEndpoint = tokenEndpoint(uriBuilder);
+
+        moduleDispatcher.serve(200, tokenResponse(payload, "Bearer", payload));
+        TokenResponse response = request(tokenEndpoint);
+        moduleDispatcher.serve(200, tokenResponse("token", payload, null));
+        var unsupportedType = assertThrows(RedeemedResponseException.class, () -> request(tokenEndpoint));
+        moduleDispatcher.serve(400, "{\"error\":" + AttackPayloads.asJsonString(payload) + "}");
+        var unknownError = assertThrows(TransportException.class, () -> request(tokenEndpoint));
+
+        assertAll("payload " + payload,
+                () -> assertEquals(payload, response.accessToken, "the access token is stored as it was sent"),
+                () -> assertEquals(payload, response.refreshToken, "the refresh token is stored as it was sent"),
+                () -> assertEquals("Token endpoint response has an unsupported token_type: "
+                        + ErrorTextSanitizer.sanitize(payload), unsupportedType.getMessage(),
+                        "the token type is refused by name, and only escaped"),
+                () -> assertEquals(TransportException.class, unknownError.getClass(),
+                        "a payload is no error code that changes the session"),
+                () -> assertEquals("Token endpoint returned unexpected HTTP status 400", unknownError.getMessage(),
+                        "the message holds no part of the answer"));
+    }
+
+    private static String tokenResponse(String accessToken, String tokenType, @Nullable String refreshToken) {
+        return "{\"access_token\":" + AttackPayloads.asJsonString(accessToken)
+                + ",\"token_type\":" + AttackPayloads.asJsonString(tokenType)
+                + (refreshToken == null ? "" : ",\"refresh_token\":" + AttackPayloads.asJsonString(refreshToken))
+                + "}";
+    }
+
+    private static TokenResponse request(String tokenEndpoint) {
+        return new TokenEndpointClient(config())
+                .requestToken(tokenEndpoint, Map.of("grant_type", "client_credentials"), Map.of());
+    }
+
+    private static String tokenEndpoint(URIBuilder uriBuilder) {
+        return uriBuilder.addPathSegment("token").buildAsString();
     }
 
     private static ClientConfiguration config() {
@@ -111,14 +171,15 @@ class FetchPathAttackDatabaseTest {
     }
 
     /**
-     * Serves a configurable body at the token endpoint with HTTP 200, so the parser — not the HTTP
-     * status — is what must reject the adversarial payload.
+     * Serves a configurable status and body at the token endpoint.
      */
     static final class AttackBodyDispatcher implements ModuleDispatcherElement {
 
-        private String body = "";
+        private volatile int status = 200;
+        private volatile String body = "";
 
-        void serve(String responseBody) {
+        void serve(int responseStatus, String responseBody) {
+            this.status = responseStatus;
             this.body = responseBody;
         }
 
@@ -134,7 +195,7 @@ class FetchPathAttackDatabaseTest {
 
         @Override
         public Optional<MockResponse> handlePost(RecordedRequest request) {
-            return Optional.of(new MockResponse(200, Headers.of("Content-Type", "application/json"), body));
+            return Optional.of(new MockResponse(status, Headers.of("Content-Type", "application/json"), body));
         }
     }
 }

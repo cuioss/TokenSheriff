@@ -240,7 +240,7 @@ public class StepUpHandler {
      * Verifies that a completed step-up actually satisfied the challenge: the returned ID token's
      * {@code acr} is one the challenge required and its {@code auth_time} is within the challenge's
      * {@code max_age}. Fails closed — a step-up the IdP silently ignored is rejected rather than
-     * treated as success ({@code CLIENT-12}, {@code H1} / {@code H2}).
+     * treated as success ({@code CLIENT-12}).
      *
      * @param challenge the step-up challenge that drove the re-authentication; must not be
      *                  {@code null}

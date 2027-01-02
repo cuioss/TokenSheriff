@@ -30,18 +30,8 @@ import java.util.Optional;
  * separate signal: {@link RefreshFlow} resolves it as soon as the token endpoint has answered and
  * carries it on every refusal raised thereafter ({@link RedeemedRefreshFailure}), which
  * {@link RefreshFlow#classify(Throwable)} reads back as
- * {@link RefreshFailureClassification.Kind#REDEEMED}. Its absence means the client has no evidence that
- * the authorization server processed the request, which {@code classify} splits into two: a
- * {@link RefreshFailureClassification.Kind#PRE_REDEMPTION} failure (connection failure, DNS failure,
- * {@code 5xx}), where the client keeps the presented refresh token locally and the session must not be
- * quarantined — although the server may already have rotated the token after a connection failure or
- * a {@code 5xx}, since a token request is a non-idempotent {@code POST};
- * {@link RefreshFailureClassification.Kind#SCOPE_REFUSED}, where the server refused the requested
- * scope ({@code invalid_scope}) or a requested resource ({@code invalid_target}) without issuing a grant — the session is kept and the same request must
- * not be retried, since the answer depends on the request and a retry cannot change it; and
- * {@link RefreshFailureClassification.Kind#CREDENTIAL_REJECTED}, where the server
- * declared the presented token invalid without redeeming it — no redemption state exists because
- * nothing was redeemed, yet the session must still be cleared. These three carry no redemption state.
+ * {@link RefreshFailureClassification.Kind#REDEEMED}. Every other kind carries no redemption state;
+ * {@link RefreshFailureClassification} describes them.
  * <p>
  * Three states are distinguished, and the third is not a variant of the first two:
  * <ul>
@@ -51,8 +41,10 @@ import java.util.Optional;
  *   <li>{@link #notRotated()} — the server reused the presented token (RFC 6749 §6 permits omitting
  *       a new one); the response names no successor, so the client keeps using it.</li>
  *   <li>{@link #rotationUnknown()} — the server answered {@code 2xx} but the response could not be
- *       read or parsed, or was parsed and refused and names no refresh token, so no successor is known
- *       <em>and rotation is not computable even in principle</em>.
+ *       read or parsed, or the token endpoint client parsed and refused it and it names no refresh token,
+ *       so no successor is known <em>and rotation is not computable even in principle</em>. A response
+ *       that client accepted and a later check refused, as the validation of the access token does, is
+ *       {@link #notRotated()} when it names no refresh token.
  *       This is the fail-closed state: the presented token is treated as burned, but there is no
  *       successor to revoke.</li>
  * </ul>
@@ -121,9 +113,9 @@ public record RefreshRedemption(@Nullable String rotatedRefreshToken, boolean ro
     }
 
     /**
-     * @return the redemption state for a {@code 2xx} response that could not be parsed, where the
-     *         server's rotation decision is unrecoverable and the presented token must be presumed
-     *         burned
+     * @return the redemption state for a {@code 2xx} response that could not be read or parsed, or that
+     *         the token endpoint client parsed and refused and that names no refresh token, where the
+     *         server's rotation decision is unrecoverable and the presented token must be presumed burned
      */
     public static RefreshRedemption rotationUnknown() {
         return new RefreshRedemption(null, false);
@@ -171,7 +163,7 @@ public record RefreshRedemption(@Nullable String rotatedRefreshToken, boolean ro
     /**
      * Renders the state without exposing live token material: the rotated refresh token is a usable
      * credential, so a stray {@code toString()} in a log statement, exception message or debugger dump
-     * must not leak it (H8, matching
+     * must not leak it (matching
      * {@link de.cuioss.sheriff.token.client.token.RotationResult#toString()}). Only its presence is
      * shown.
      *

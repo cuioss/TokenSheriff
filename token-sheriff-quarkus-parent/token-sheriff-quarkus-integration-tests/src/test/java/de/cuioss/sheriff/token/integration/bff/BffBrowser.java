@@ -185,11 +185,19 @@ final class BffBrowser {
         if (answer.statusCode() == 200) {
             answer = withinProvider(submitCredentials(answer));
         }
-        assertEquals(302, answer.statusCode(), "Keycloak must redirect back to the application");
+        String page = answer.getBody().asString();
+        assertEquals(302, answer.statusCode(),
+                () -> "Keycloak must redirect back to the application, but it answered with the page: " + textOf(page));
         String callback = answer.getHeader(LOCATION);
         assertTrue(callback.startsWith(ORIGIN + CALLBACK_PATH + "?"),
                 "Keycloak must redirect to the registered redirect URI, got " + callback);
         return callback.substring(ORIGIN.length());
+    }
+
+    /** The visible text of a page, which names the reason Keycloak refused a login for. */
+    private static String textOf(String page) {
+        String body = page.substring(Math.max(0, page.indexOf("<body")));
+        return body.replaceAll("<[^>]*+>", " ").replaceAll("\\s++", " ").strip();
     }
 
     /** A page of Keycloak, reached through the redirects Keycloak makes within its own origin. */

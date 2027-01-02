@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 
 /**
- * Service-provider interface for the server-side token store ({@code CLIENT-24}, design fork 2).
+ * Service-provider interface for the server-side token store ({@code CLIENT-24}).
  * <p>
  * The engine keeps retrieved tokens server-side, off the browser, keyed by an opaque session
  * identifier. It does not force the stateful-vs-stateless choice on the relying party: the default

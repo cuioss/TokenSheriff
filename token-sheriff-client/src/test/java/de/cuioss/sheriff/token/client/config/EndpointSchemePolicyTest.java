@@ -19,17 +19,20 @@ import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tests for the shared front-channel TLS policy {@link EndpointSchemePolicy} (C-4).
+ * Tests for the shared front-channel TLS policy {@link EndpointSchemePolicy}.
  */
 @DisplayName("EndpointSchemePolicy front-channel TLS policy")
 class EndpointSchemePolicyTest {
 
     private static final String LABEL = "test endpoint";
+    private static final String NOT_TLS =
+            LABEL + " is not a TLS (https) URL; refusing to use it over an insecure channel";
 
     @ParameterizedTest(name = "accepts {0}")
     @ValueSource(strings = {"https://as.example.com/authorize", "HTTPS://as.example.com/authorize"})
@@ -43,8 +46,10 @@ class EndpointSchemePolicyTest {
     @Test
     @DisplayName("Should refuse http without the opt-in")
     void shouldRefuseHttpWithoutOptIn() {
-        assertThrows(ClientProtocolException.class,
+        var refusal = assertThrows(ClientProtocolException.class,
                 () -> EndpointSchemePolicy.requireTls("http://localhost:8080/authorize", LABEL, false));
+
+        assertEquals(NOT_TLS, refusal.getMessage());
     }
 
     @Test
@@ -54,19 +59,22 @@ class EndpointSchemePolicyTest {
     }
 
     @ParameterizedTest(name = "refuses {0}")
-    @ValueSource(strings = {
-            "ftp://as.example.com/authorize",
-            "javascript:alert(1)",
-            "file:///etc/passwd",
-            "as.example.com/authorize",
-            "https://as.example.com/a b"})
+    @CsvSource(delimiter = '|', value = {
+            "ftp://as.example.com/authorize | " + NOT_TLS,
+            "javascript:alert(1) | " + NOT_TLS,
+            "file:///etc/passwd | " + NOT_TLS,
+            "as.example.com/authorize | " + NOT_TLS,
+            "https://as.example.com/a b | " + LABEL + " is not a valid URL"})
     @DisplayName("Should refuse non-http(s), scheme-less and unparsable URLs even with the opt-in")
-    void shouldRefuseOtherSchemesEvenWithOptIn(String endpoint) {
-        assertAll("refused regardless of opt-in",
-                () -> assertThrows(ClientProtocolException.class,
-                        () -> EndpointSchemePolicy.requireTls(endpoint, LABEL, false)),
-                () -> assertThrows(ClientProtocolException.class,
-                        () -> EndpointSchemePolicy.requireTls(endpoint, LABEL, true)));
+    void shouldRefuseOtherSchemesEvenWithOptIn(String endpoint, String reason) {
+        var withoutOptIn = assertThrows(ClientProtocolException.class,
+                () -> EndpointSchemePolicy.requireTls(endpoint, LABEL, false));
+        var withOptIn = assertThrows(ClientProtocolException.class,
+                () -> EndpointSchemePolicy.requireTls(endpoint, LABEL, true));
+
+        assertAll("refused for the same reason regardless of opt-in",
+                () -> assertEquals(reason, withoutOptIn.getMessage()),
+                () -> assertEquals(reason, withOptIn.getMessage()));
     }
 
     @ParameterizedTest(name = "refuses {0}")

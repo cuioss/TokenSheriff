@@ -90,7 +90,10 @@ class DiscoveryAdversarialTest {
         moduleDispatcher.returnError();
         var resolver = new DiscoveryResolver(tlsConfig(uriBuilder, sslContext, false));
 
-        assertThrows(TransportException.class, resolver::resolve);
+        var refusal = assertThrows(TransportException.class, resolver::resolve);
+
+        assertTrue(refusal.getMessage().contains("unexpected HTTP status 500"),
+                "the refusal names its reason, but was: " + refusal.getMessage());
     }
 
     @Test
@@ -99,7 +102,10 @@ class DiscoveryAdversarialTest {
         moduleDispatcher.returnInvalidJson();
         var resolver = new DiscoveryResolver(tlsConfig(uriBuilder, sslContext, false));
 
-        assertThrows(TransportException.class, resolver::resolve);
+        var refusal = assertThrows(TransportException.class, resolver::resolve);
+
+        assertTrue(refusal.getMessage().contains("discovery document is not valid JSON"),
+                "the refusal names its reason, but was: " + refusal.getMessage());
     }
 
     @Test

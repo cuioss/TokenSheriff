@@ -21,7 +21,7 @@ Integration tests for the Token-Sheriff Quarkus extensions with native container
 
 * Native container testing with production-like behavior
 * HTTPS with self-signed certificates
-* Keycloak (pinned by tag and digest in `docker-compose.yml`, bumped by Dependabot) with a static public hostname and four test realms
+* Keycloak (pinned by tag and digest in `docker-compose.yml`, bumped by Dependabot) with a static public hostname and five test realms
 * Multi-IDP testing with Dex and Zitadel (via Docker Compose profile)
 * Health check and metrics validation
 * Automated build and test scripts
@@ -348,7 +348,7 @@ With the `multi-idp` compose profile the script also starts the identity provide
 
 === Keycloak Realms
 
-The integration tests use **four Keycloak realms** to validate different JWT configuration patterns.
+The integration tests use **five Keycloak realms** to validate different JWT configuration patterns.
 Keycloak runs with the static hostname `KC_HOSTNAME=https://localhost:1443` and no realm carries a
 `frontendUrl`, so every realm advertises the same public authority (see
 xref:#_single_public_authority[]):
@@ -363,6 +363,11 @@ xref:#_single_public_authority[]):
 | `single-use-refresh` | `https://localhost:1443/realms/single-use-refresh` | — (used by the test JVM only)
 | `token-kinds` | `https://localhost:1443/realms/token-kinds` | `https://keycloak:8443` (direct JWKS URL)
 |===
+
+Every realm file defines an `hmac-generated` (HS512) and an `aes-generated` key provider beside its signing
+keys. Keycloak signs its login cookies with the first, and creates a missing one on the first request that
+needs it. Two requests that arrive together then create two keys, and Keycloak can answer the login that runs at
+that moment with "Your login attempt timed out". A new realm file needs both providers.
 
 ==== Benchmark Realm (Direct JWKS)
 

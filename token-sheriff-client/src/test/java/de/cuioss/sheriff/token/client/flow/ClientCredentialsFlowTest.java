@@ -21,6 +21,8 @@ import de.cuioss.sheriff.token.client.auth.PrivateKeyJwtAuth;
 import de.cuioss.sheriff.token.client.config.ClientAuthMethod;
 import de.cuioss.sheriff.token.client.config.ClientConfiguration;
 import de.cuioss.sheriff.token.client.discovery.ProviderMetadata;
+import de.cuioss.sheriff.token.client.dpop.DpopProofGenerator;
+import de.cuioss.sheriff.token.client.dpop.SenderConstraint;
 import de.cuioss.sheriff.token.client.token.TokenValidationBridge;
 import de.cuioss.sheriff.token.commons.error.TransportException;
 import de.cuioss.sheriff.token.validation.TokenValidator;
@@ -41,11 +43,20 @@ import mockwebserver3.RecordedRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.spec.ECGenParameterSpec;
+import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -70,12 +81,16 @@ class ClientCredentialsFlowTest {
     }
 
     private static ClientConfiguration config() {
+        return config(List.of("api"));
+    }
+
+    private static ClientConfiguration config(List<String> scopes) {
         return ClientConfiguration.builder()
                 .issuer(ClientFixtures.ISSUER)
                 .clientId(Generators.nonBlankStrings().next())
                 .clientSecret(Generators.nonBlankStrings().next())
                 .authMethod(ClientAuthMethod.CLIENT_SECRET_BASIC)
-                .scope("api")
+                .scopes(scopes)
                 .allowInsecureHttp(true)
                 .allowLoopbackEgress(true)
                 .build();
@@ -140,6 +155,100 @@ class ClientCredentialsFlowTest {
                         "private_key_jwt authenticates via a form assertion, not an Authorization header"));
     }
 
+    static Stream<Arguments> configuredScopes() {
+        return Stream.of(
+                Arguments.of(List.of(), Map.of("grant_type", List.of("client_credentials"))),
+                Arguments.of(List.of("api"),
+                        Map.of("grant_type", List.of("client_credentials"), "scope", List.of("api"))),
+                Arguments.of(List.of("api", "read:all"),
+                        Map.of("grant_type", List.of("client_credentials"), "scope", List.of("api read:all"))));
+    }
+
+    @ParameterizedTest(name = "scopes {0}")
+    @MethodSource("configuredScopes")
+    @DisplayName("Should send the grant type and the configured scopes, and no other parameter")
+    void shouldSendExactlyTheExpectedForm(List<String> scopes, Map<String, List<String>> expected,
+            URIBuilder uriBuilder, MockWebServer server) throws Exception {
+        moduleDispatcher.respondWith(TokenDispatcher.tokenResponse(holder.getRawToken(), null, null, 300));
+        var config = config(scopes);
+
+        flow(config, basicAuth(config)).obtainToken(metadata(uriBuilder));
+
+        assertEquals(expected, ClientFixtures.formParameters(server.takeRequest()),
+                "client_secret_basic adds nothing to the form, so these are all its parameters");
+    }
+
+    @Test
+    @DisplayName("Should send a DPoP proof and accept the token bound to its key")
+    void shouldSendProofUnderDpopConstraint(URIBuilder uriBuilder, MockWebServer server) throws Exception {
+        SenderConstraint constraint = dpopConstraint();
+        moduleDispatcher.respondWith(dpopBoundResponse(constraint, "DPoP"));
+        var config = config();
+        ProviderMetadata metadata = metadata(uriBuilder);
+
+        AccessTokenContent content = constrainedFlow(config, constraint).obtainToken(metadata);
+
+        List<String> proofs = server.takeRequest().getHeaders().values("DPoP");
+        assertEquals(1, proofs.size(), "one proof is sent with the request");
+        String claims = new String(Base64.getUrlDecoder().decode(proofs.getFirst().split("\\.")[1]),
+                StandardCharsets.UTF_8);
+        assertAll("the constrained request",
+                () -> assertNotNull(content, "the bound token is validated and returned"),
+                () -> assertTrue(claims.contains("\"htm\":\"POST\""), "the proof names the method: " + claims),
+                () -> assertTrue(claims.contains("\"htu\":\"" + metadata.tokenEndpoint + "\""),
+                        "the proof names the token endpoint: " + claims));
+    }
+
+    @Test
+    @DisplayName("Should refuse a Bearer answer to a DPoP-constrained request")
+    void shouldRefuseBearerAnswerUnderDpopConstraint(URIBuilder uriBuilder) {
+        SenderConstraint constraint = dpopConstraint();
+        moduleDispatcher.respondWith(dpopBoundResponse(constraint, "Bearer"));
+        var flow = constrainedFlow(config(), constraint);
+        var metadata = metadata(uriBuilder);
+
+        var refusal = assertThrows(RedeemedResponseException.class, () -> flow.obtainToken(metadata));
+
+        assertEquals("Token endpoint issued token_type 'Bearer' in answer to a DPoP-constrained request; "
+                + "expected 'DPoP'", refusal.getMessage(), "the downgrade is named");
+    }
+
+    @Test
+    @DisplayName("Should refuse provider metadata without a token endpoint before any request")
+    void shouldRefuseMissingTokenEndpoint() {
+        var config = config();
+        var flow = flow(config, basicAuth(config));
+        var metadata = new ProviderMetadata();
+
+        var refusal = assertThrows(IllegalStateException.class, () -> flow.obtainToken(metadata));
+
+        assertAll("the missing endpoint",
+                () -> assertEquals("provider metadata is missing the token endpoint", refusal.getMessage()),
+                () -> assertEquals(0, moduleDispatcher.getCallCounter(), "no request is sent"));
+    }
+
+    private static SenderConstraint dpopConstraint() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+            generator.initialize(new ECGenParameterSpec("secp256r1"));
+            return SenderConstraint.dpop(new DpopProofGenerator(generator.generateKeyPair(), "ES256"));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("EC key pair generation failed", e);
+        }
+    }
+
+    private ClientCredentialsFlow constrainedFlow(ClientConfiguration config, SenderConstraint constraint) {
+        return new ClientCredentialsFlow(config, new TokenEndpointClient(config), bridge, basicAuth(config),
+                constraint);
+    }
+
+    /** @return a token response whose access token is bound to the key of {@code constraint} */
+    private String dpopBoundResponse(SenderConstraint constraint, String tokenType) {
+        return "{\"access_token\":\""
+                + DpopBoundAccessTokens.boundTo(holder, constraint.binding().confirmation())
+                + "\",\"token_type\":\"" + tokenType + "\",\"expires_in\":300}";
+    }
+
     @Test
     @DisplayName("Should delegate Basic encoding to ClientSecretBasicAuth rather than duplicate it")
     void shouldDelegateBasicEncodingToStrategy(URIBuilder uriBuilder, MockWebServer server) throws Exception {
@@ -168,14 +277,16 @@ class ClientCredentialsFlowTest {
     }
 
     @Test
-    @DisplayName("Should surface a TransportException on a token-endpoint error response")
+    @DisplayName("Should surface the error answer of the token endpoint by its reason")
     void shouldRejectErrorResponse(URIBuilder uriBuilder) {
         moduleDispatcher.returnOAuthError();
         var config = config();
         var flow = flow(config, basicAuth(config));
         var metadata = metadata(uriBuilder);
 
-        assertThrows(TransportException.class, () -> flow.obtainToken(metadata));
+        var refusal = assertThrows(TransportException.class, () -> flow.obtainToken(metadata));
+
+        assertEquals("Token endpoint rejected the presented credential with HTTP 400 (RFC 6749 §5.2 'invalid_grant')", refusal.getMessage());
     }
 
     @Test

@@ -144,7 +144,7 @@ credential-rejected or as pre-redemption.
 The recognition rules, the typed carriers, the client-authentication refusal and the per-path wiring
 are specified in
 xref:../client/specification/token-handling.adoc#_refresh_refusal_classification[Token handling § Refresh-refusal classification]
-and the *Refresh* row of § Server-side token lifecycle.
+and xref:../client/specification/token-handling.adoc#_refresh_lifecycle[§ Refreshing a session].
 
 == References
 

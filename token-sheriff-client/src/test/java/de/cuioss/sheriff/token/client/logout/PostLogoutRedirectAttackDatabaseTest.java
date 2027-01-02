@@ -19,6 +19,7 @@ import de.cuioss.http.security.database.ApacheCVEAttackDatabase;
 import de.cuioss.http.security.database.AttackTestCase;
 import de.cuioss.http.security.database.ModSecurityCRSAttackDatabase;
 import de.cuioss.http.security.database.OWASPTop10AttackDatabase;
+import de.cuioss.sheriff.token.commons.error.ClientProtocolException;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
@@ -27,17 +28,13 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
 
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Drives the curated {@code http.security} attack corpora through the {@code post_logout_redirect_uri}
- * comparison and asserts it fails closed ({@code CLIENT-13}, {@code CLIENT-29}, {@code T-LOGOUT}) —
- * deliverable 9.
+ * comparison and asserts it fails closed ({@code CLIENT-13}, {@code CLIENT-29}, {@code T-LOGOUT}).
  * <p>
- * No adversarial payload — injection, traversal, encoding-evasion, or look-alike — ever equals a
- * registered URI, so {@link PostLogoutRedirectValidator} rejects every one and never treats it as a
- * valid post-logout destination.
+ * Each payload is appended to the registered address, so a comparison by prefix would accept every one of them.
  */
 @EnableTestLogger
 @EnableGeneratorController
@@ -51,32 +48,31 @@ class PostLogoutRedirectAttackDatabaseTest {
 
     @ParameterizedTest
     @ArgumentsSource(OWASPTop10AttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an OWASP Top 10 attack payload as a post-logout redirect URI")
+    @DisplayName("Should reject an OWASP Top 10 attack payload appended to the registered address")
     void rejectsOwaspAttacks(AttackTestCase testCase) {
         assertRejected(testCase.attackString());
     }
 
     @ParameterizedTest
     @ArgumentsSource(ApacheCVEAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject an Apache CVE attack payload as a post-logout redirect URI")
+    @DisplayName("Should reject an Apache CVE attack payload appended to the registered address")
     void rejectsApacheCveAttacks(AttackTestCase testCase) {
         assertRejected(testCase.attackString());
     }
 
     @ParameterizedTest
     @ArgumentsSource(ModSecurityCRSAttackDatabase.ArgumentsProvider.class)
-    @DisplayName("Should reject a ModSecurity CRS attack payload as a post-logout redirect URI")
+    @DisplayName("Should reject a ModSecurity CRS attack payload appended to the registered address")
     void rejectsModSecurityAttacks(AttackTestCase testCase) {
         assertRejected(testCase.attackString());
     }
 
     private void assertRejected(String attackPayload) {
-        assertFalse(validator.isRegistered(attackPayload),
-                "an attack payload can never exactly match a registered post_logout_redirect_uri");
-        // validate() must fail closed for every attack payload — no silent skip on a blank/null
-        // payload: a blank is rejected with IllegalArgumentException, an unregistered non-blank with
-        // IllegalStateException, and a null with NullPointerException. All are fail-closed rejections.
-        assertThrows(RuntimeException.class, () -> validator.validate(attackPayload),
-                "validating an attack-payload redirect URI must always fail closed");
+        String candidate = REGISTERED + attackPayload;
+
+        assertFalse(validator.isRegistered(candidate), "the registered address with an appended string is another one");
+        var refusal = assertThrows(ClientProtocolException.class, () -> validator.validate(candidate));
+        assertEquals("post_logout_redirect_uri does not exactly match a registered URI; refusing RP-initiated logout",
+                refusal.getMessage());
     }
 }

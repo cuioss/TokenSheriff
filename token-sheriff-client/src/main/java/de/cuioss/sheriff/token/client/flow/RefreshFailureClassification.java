@@ -24,12 +24,13 @@ import java.util.Objects;
  * {@link RefreshFlow#classify(Throwable)} decides it.
  * <p>
  * The disposition a caller owes a refusal is not derivable from the exception type it caught, because
- * four structurally different situations all surface as "the refresh failed":
+ * structurally different situations all surface as "the refresh failed". This type is the one place that
+ * describes them; the types that raise or carry a refusal refer to it:
  * <ul>
- *   <li>{@link Kind#PRE_REDEMPTION} — the request never reached the point where the authorization
- *       server processed the grant (a connection failure, a DNS failure, an SSRF-blocked target, a
- *       {@code 5xx}, or a {@code 4xx} the server attributed neither to the credential nor to the
- *       requested scope or resource). The client has no evidence that the server judged the grant, so it keeps the
+ *   <li>{@link Kind#PRE_REDEMPTION} — the client has no evidence that the authorization server processed
+ *       the grant: a connection failure, a DNS failure, an SSRF-blocked target, a {@code 5xx}, a refused
+ *       client authentication, or any other {@code 4xx} the server attributed neither to the refresh
+ *       token nor to the requested scope or resource. It keeps the
  *       presented token locally and the session must be left alone. Keeping it locally is not
  *       server-side validity: a token request is a non-idempotent {@code POST}, so after a connection
  *       failure or a {@code 5xx} the server may already have rotated the token while the client never
@@ -45,35 +46,36 @@ import java.util.Objects;
  *       {@link Kind#CREDENTIAL_REJECTED}. The answer depends on the request, not on network
  *       conditions, so no retry of the same request will change it. A refused RFC 8707 resource
  *       indicator ({@code invalid_target} on a client-error status) is classified here too: the server
- *       judged the request, not the credential, so it is the same situation and no separate kind
- *       exists for it.</li>
+ *       judged the request, not the credential, so it is the same situation and has no separate
+ *       kind.</li>
  *   <li>{@link Kind#CREDENTIAL_REJECTED} — the authorization server looked at the presented refresh
  *       token and declared it invalid (RFC 6749 §5.2 {@code invalid_grant} on a client-error status).
  *       Nothing was redeemed and nothing was rotated, so there is no successor and nothing to revoke —
  *       but the credential is dead and no retry will revive it, so the session must be cleared.</li>
  *   <li>{@link Kind#REDEEMED} — the authorization server answered a success status, and therefore
- *       consumed the grant, before a client-side check refused the result. The presented token may
+ *       consumed the grant, before a client-side check refused the result: the response could not be
+ *       read, was parsed and refused, or held a token that failed a check. The presented token may
  *       have been rotated and burned server-side; the carried {@link RefreshRedemption} says what is
  *       known about that, including the {@link RefreshRedemption#rotationUnknown()} state where it is
  *       not computable at all.</li>
  * </ul>
  * A refresh-token family's reuse or already-revoked refusal
- * ({@link de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException}) is not a fourth
- * situation. It is mapped onto the two session-ending kinds by what the authorization server has
+ * ({@link de.cuioss.sheriff.token.client.token.RefreshTokenFamilyRevokedException}) is not a
+ * situation of its own. It is mapped onto the two session-ending kinds by what the authorization server has
  * already done: {@link Kind#REDEEMED} when the family refused a rotation the server had already
  * performed, with the successor it issued as the revocation target, and {@link Kind#CREDENTIAL_REJECTED}
  * when the family refused outside any exchange, where nothing was redeemed. It never maps to
  * {@link Kind#PRE_REDEMPTION} or {@link Kind#SCOPE_REFUSED}.
  * <p>
- * The four are mutually exclusive and exhaustive. What each one owes the session is published in
+ * The kinds are mutually exclusive and exhaustive. What each one owes the session is published in
  * {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}. A caller dispatching on
  * {@link #kind()} itself should use a switch <em>expression</em>, which the compiler checks for
  * exhaustiveness: a switch statement over an enum is not checked, so without a failing default arm a
  * further state added later would fall through silently to the session-preserving default.
  *
- * @param kind       which of the four situations produced the refusal; never {@code null}
+ * @param kind       which of the situations produced the refusal; never {@code null}
  * @param redemption what the authorization server did to the presented refresh token, carried
- *                   <em>only</em> on {@link Kind#REDEEMED}. It is {@code null} on the other three kinds
+ *                   <em>only</em> on {@link Kind#REDEEMED}. It is {@code null} on every other kind
  *                   because nothing was redeemed there — an absence that means "no redemption
  *                   happened", never "a redemption happened whose state was lost". The canonical
  *                   constructor rejects both disagreeing pairings, so no instance that contradicts its
@@ -85,17 +87,17 @@ import java.util.Objects;
 public record RefreshFailureClassification(Kind kind, @Nullable RefreshRedemption redemption) {
 
     /**
-     * The four mutually exclusive situations a refused refresh can be in, ordered from the least to
+     * The mutually exclusive situations a refused refresh can be in, ordered from the least to
      * the most that the authorization server did with the presented credential.
      * <p>
      * <strong>Mirrored in the disposition table and the specification.</strong> Each constant selects a
      * row of {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition}, and the constants and
-     * their disposition are reproduced as the refusal-kind and disposition tables in
-     * {@code doc/client/specification/token-handling.adoc}. Those tables are hand-authored, not
+     * their disposition are reproduced as the refusal-kind table in
+     * {@code doc/client/specification/token-handling.adoc} and the rows of {@code CLIENT-38} in
+     * {@code doc/client/requirements.adoc}. Both are hand-authored, not
      * generated: adding, removing or renaming a constant here requires updating
-     * {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition} and both tables in the same
-     * change, or the specification goes silently
-     * stale.
+     * {@link de.cuioss.sheriff.token.client.lifecycle.RefreshDisposition} and both documents in the same
+     * change, or the specification goes silently stale.
      *
      * @since 1.0
      */

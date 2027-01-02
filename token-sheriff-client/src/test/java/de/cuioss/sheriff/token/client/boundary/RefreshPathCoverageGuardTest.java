@@ -31,7 +31,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -49,11 +48,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * "All coverage checks have been met." An edit to the list can therefore disable the gate while the
  * build stays green. This guard converts both drift directions into a build failure:
  * <ul>
- *   <li><strong>Leg (a) — non-vacuity.</strong> Every include entry resolves to a production type
- *       that carries executable code, so no entry can be inert.</li>
+ *   <li><strong>Leg (a) — non-vacuity.</strong> Every include entry resolves to a production type,
+ *       top-level or nested, that carries executable code, so no entry can be inert.</li>
  *   <li><strong>Leg (b) — drift.</strong> Every production class that looks like a refresh-path
  *       class — it resides in one of the packages the list already names and its first camel-case
- *       word equals one the list already uses — is present in the list.</li>
+ *       word equals one the list already uses — is present in the list, or is named with its reason
+ *       in {@link #NOT_REFRESH_PATH}. Only top-level classes are judged: a nested class is measured
+ *       on its own by JaCoCo and is listed by hand.</li>
+ *   <li><strong>Leg (c) — no stale exemption.</strong> Every class named in {@link #NOT_REFRESH_PATH}
+ *       exists, is not listed, and would be demanded by leg (b) without its exemption.</li>
  * </ul>
  * Leg (b)'s expected set is derived from the list's own shape, so it detects a sibling added beside
  * an already-guarded class. Because leg (b) demands both conditions together, a class escapes it as
@@ -79,18 +82,33 @@ class RefreshPathCoverageGuardTest {
     private static final String JACOCO_ARTIFACT_ID = "jacoco-maven-plugin";
 
     /**
+     * The classes that share a package and a first word with a guarded class and are still not on the
+     * refresh path, each with the reason. A new {@code Token*} class is not in this map, so leg (b)
+     * demands a decision for it.
+     */
+    private static final Map<String, String> NOT_REFRESH_PATH = Map.of(
+            PRODUCTION_ROOT_PACKAGE + ".flow.TokenEndpointClient",
+            "sends the token request of every grant and decides nothing about a refresh",
+            PRODUCTION_ROOT_PACKAGE + ".token.TokenResponse",
+            "parses the token response of every grant",
+            PRODUCTION_ROOT_PACKAGE + ".token.TokenErrorResponse",
+            "a data holder; RefreshFailureClassification and CredentialRejectedException decide",
+            PRODUCTION_ROOT_PACKAGE + ".token.TokenValidationBridge",
+            "validates the access token of every grant");
+
+    /**
      * What every leg judges.
      *
      * @param includeEntries  the {@code <include>} entries of the guarded execution, in pom order
-     * @param productionTypes every top-level production class, keyed by its dotted qualified name
-     *                        (JaCoCo's own form)
+     * @param productionTypes every named production class, nested ones included, keyed by its dotted
+     *                        qualified name (JaCoCo's own form)
      */
     private record GuardInput(List<String> includeEntries, Map<String, JavaClass> productionTypes) {
 
         static GuardInput of(JavaClasses imported) throws Exception {
             Map<String, JavaClass> productionTypes = new LinkedHashMap<>();
             for (JavaClass type : imported) {
-                if (isTopLevelProductionType(type)) {
+                if (isNamedProductionType(type)) {
                     productionTypes.put(dottedQualifiedName(type), type);
                 }
             }
@@ -151,35 +169,61 @@ class RefreshPathCoverageGuardTest {
         List<String> includeEntries = input.includeEntries();
         Map<String, JavaClass> productionTypes = input.productionTypes();
 
+        Set<String> missing = refreshPathSiblings(includeEntries, productionTypes);
+        includeEntries.forEach(missing::remove);
+        NOT_REFRESH_PATH.keySet().forEach(missing::remove);
+
+        assertTrue(missing.isEmpty(),
+                "production classes on the refresh path that are absent from the <includes> list of"
+                        + " execution '" + EXECUTION_ID + "': " + missing
+                        + ". They reside in a guarded package and share their first camel-case word with"
+                        + " a guarded class, so they must be added to the list, or be named with a reason"
+                        + " in NOT_REFRESH_PATH — or the gate silently stops covering them.");
+    }
+
+    /** Leg (c): an exemption names an existing sibling that the list does not hold. */
+    @ArchTest
+    static void shouldRejectAStaleExemption(JavaClasses imported) throws Exception {
+        GuardInput input = GuardInput.of(imported);
+        Set<String> demanded = refreshPathSiblings(input.includeEntries(), input.productionTypes());
+        input.includeEntries().forEach(demanded::remove);
+
+        Set<String> stale = new TreeSet<>(NOT_REFRESH_PATH.keySet());
+        stale.removeAll(demanded);
+
+        assertTrue(stale.isEmpty(),
+                "classes exempted in NOT_REFRESH_PATH that leg (b) would not demand: " + stale
+                        + ". They were renamed, removed or added to the <includes> list of execution '"
+                        + EXECUTION_ID + "'; remove the exemption.");
+    }
+
+    /**
+     * @return the dotted names of every top-level class with executable code that resides in a package
+     *         of the list and whose first camel-case word is one the list uses, listed or not
+     */
+    private static Set<String> refreshPathSiblings(List<String> includeEntries,
+            Map<String, JavaClass> productionTypes) {
         Set<String> guardedPackages = new TreeSet<>();
         Set<String> guardedWords = new TreeSet<>();
         for (String entry : includeEntries) {
             JavaClass type = productionTypes.get(entry);
-            if (type != null) {
+            if (type != null && isTopLevel(type)) {
                 guardedPackages.add(type.getPackageName());
                 guardedWords.add(firstCamelWord(type.getSimpleName()));
             }
         }
 
-        Set<String> listed = new LinkedHashSet<>(includeEntries);
-        List<String> missing = new ArrayList<>();
+        Set<String> siblings = new TreeSet<>();
         for (Map.Entry<String, JavaClass> candidate : productionTypes.entrySet()) {
             JavaClass type = candidate.getValue();
-            if (guardedPackages.contains(type.getPackageName())
+            if (isTopLevel(type)
+                    && guardedPackages.contains(type.getPackageName())
                     && guardedWords.contains(firstCamelWord(type.getSimpleName()))
-                    && carriesExecutableCode(type)
-                    && !listed.contains(candidate.getKey())) {
-                missing.add(candidate.getKey());
+                    && carriesExecutableCode(type)) {
+                siblings.add(candidate.getKey());
             }
         }
-
-        assertTrue(missing.isEmpty(),
-                "production classes on the refresh path that are absent from the <includes> list of"
-                        + " execution '" + EXECUTION_ID + "': " + missing
-                        + ". They reside in a guarded package " + guardedPackages
-                        + " and their first camel-case word is one of " + guardedWords
-                        + ", so they are siblings of already-guarded classes and must be added to the"
-                        + " list — or the gate silently stops covering them.");
+        return siblings;
     }
 
     /**
@@ -294,15 +338,20 @@ class RefreshPathCoverageGuardTest {
     }
 
     /**
-     * Excludes nested and anonymous types (JaCoCo counts them under their own dotted names, but the
-     * list is maintained at top-level granularity) as well as {@code package-info} synthetics.
+     * Excludes anonymous and local types, which no list entry can name in a stable way, as well as
+     * {@code package-info} synthetics.
      */
-    private static boolean isTopLevelProductionType(JavaClass type) {
+    private static boolean isNamedProductionType(JavaClass type) {
         String binaryName = type.getName();
-        return !binaryName.contains("$")
+        return !type.isAnonymousClass()
+                && !type.isLocalClass()
                 && !binaryName.endsWith(".package-info")
                 && !binaryName.endsWith(".module-info")
                 && binaryName.startsWith(PRODUCTION_ROOT_PACKAGE + ".");
+    }
+
+    private static boolean isTopLevel(JavaClass type) {
+        return !type.getName().contains("$");
     }
 
     /** @return the name JaCoCo's {@code JavaNames.getQualifiedClassName} would render for the type */

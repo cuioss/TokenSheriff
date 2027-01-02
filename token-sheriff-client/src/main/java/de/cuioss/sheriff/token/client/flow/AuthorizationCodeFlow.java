@@ -547,7 +547,7 @@ public class AuthorizationCodeFlow {
             throw new ClientProtocolException("authorization_code response is missing the ID token");
         }
         // Bind the ID token to the access token issued in the same response via 'at_hash' (OIDC Core
-        // §3.1.3.6, M4): both tokens were requested and validated together here, so this is the call
+        // §3.1.3.6): both tokens were requested and validated together here, so this is the call
         // site where the at_hash check the validation bridge exposes must actually be exercised;
         // the two-arg overload (nonce only) would silently skip it.
         IdTokenContent idToken = idTokenBridge.validateIdToken(tokenResponse.idToken, context.nonce(),
@@ -640,7 +640,7 @@ public class AuthorizationCodeFlow {
         /**
          * Renders the result without exposing live refresh-token material: the refresh token is a
          * usable credential, so a stray {@code toString()} in a log statement, exception message or
-         * debugger dump must not leak it (H8, matching
+         * debugger dump must not leak it (matching
          * {@link RefreshRedemption#toString()} and
          * {@link de.cuioss.sheriff.token.client.token.RotationResult#toString()}). Only its
          * presence is shown; {@code accessToken} and {@code idToken} render by their own

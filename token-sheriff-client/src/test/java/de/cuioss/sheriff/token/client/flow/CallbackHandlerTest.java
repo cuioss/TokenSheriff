@@ -22,6 +22,8 @@ import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -176,6 +178,18 @@ class CallbackHandlerTest {
             var parameters = success(Generators.nonBlankStrings().next(), context.state() + "x");
 
             assertThrows(ClientProtocolException.class, () -> handler.handle(context, parameters));
+        }
+
+        @ParameterizedTest
+        @EnumSource(NearMiss.class)
+        @DisplayName("Should reject a state that differs in the case of one letter or by a trailing space")
+        void shouldRejectNearMissOfState(NearMiss nearMiss) {
+            var context = context();
+            var parameters = success(Generators.nonBlankStrings().next(), nearMiss.of(context.state()));
+
+            var thrown = assertThrows(ClientProtocolException.class, () -> handler.handle(context, parameters));
+
+            assertEquals(STATE_MISMATCH_MESSAGE, thrown.getMessage(), "the state is compared exactly");
         }
 
         @Test

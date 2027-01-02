@@ -164,7 +164,7 @@ client cites them; it does not re-enumerate them.
 
 | `cui-portal-core` — `modules/authentication/portal-authentication-oauth`
 | Real-world confidential server-side OIDC client (CDI + MicroProfile Config + RESTEasy); the
-  design reference and eventual replacement target (future work beyond Plans 01–06)
+  design reference and eventual replacement target (future work)
 
 | https://github.com/cuioss/cui-test-mockwebserver-junit5[cui-test-mockwebserver-junit5]
 | The CUI MockWebServer JUnit 5 framework (`@EnableMockWebServer`, `@ModuleDispatcher`,

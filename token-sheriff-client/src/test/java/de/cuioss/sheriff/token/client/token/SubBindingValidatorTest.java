@@ -15,12 +15,15 @@
  */
 package de.cuioss.sheriff.token.client.token;
 
+import de.cuioss.sheriff.token.client.flow.NearMiss;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -80,6 +83,17 @@ class SubBindingValidatorTest {
 
             assertThrows(IllegalStateException.class,
                     () -> validator.validate(subject, mismatchedUserInfo));
+        }
+
+        @ParameterizedTest
+        @EnumSource(NearMiss.class)
+        @DisplayName("Should reject a sub that differs in the case of one letter or by a trailing space")
+        void shouldRejectNearMissOfSub(NearMiss nearMiss) {
+            String subject = Generators.letterStrings(8, 16).next();
+            var nearUserInfo = userInfoWithSub(nearMiss.of(subject));
+
+            assertThrows(IllegalStateException.class,
+                    () -> validator.validate(subject, nearUserInfo), "the sub is compared exactly");
         }
 
         @Test

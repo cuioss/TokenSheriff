@@ -17,7 +17,7 @@ package de.cuioss.sheriff.token.client.internal;
 
 /**
  * Joins an encoded query string to a front-channel endpoint URL such as the authorization endpoint or
- * the {@code end_session_endpoint} (C-4).
+ * the {@code end_session_endpoint}.
  * <p>
  * The query is inserted in front of any {@code #fragment} of the endpoint: parameters appended after
  * the {@code #} would be part of the fragment and never reach the authorization server. The separator

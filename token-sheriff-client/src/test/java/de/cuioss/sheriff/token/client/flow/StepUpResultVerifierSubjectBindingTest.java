@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -208,6 +210,20 @@ class StepUpResultVerifierSubjectBindingTest {
 
             var thrown = assertThrows(StepUpSubjectMismatchException.class,
                     () -> verifier.verify(challenge, idToken, issuer, subject));
+            assertCallerSafe(thrown, subject, nearSubject);
+        }
+
+        @ParameterizedTest
+        @EnumSource(NearMiss.class)
+        @DisplayName("Should reject a subject that differs in the case of one letter or by a trailing space")
+        void shouldRejectNearMissOfSubject(NearMiss nearMiss) {
+            var challenge = new StepUpChallenge(ACR, maxAge);
+            String nearSubject = nearMiss.of(subject);
+            var idToken = idToken(issuer, nearSubject, 0);
+
+            var thrown = assertThrows(StepUpSubjectMismatchException.class,
+                    () -> verifier.verify(challenge, idToken, issuer, subject));
+
             assertCallerSafe(thrown, subject, nearSubject);
         }
 

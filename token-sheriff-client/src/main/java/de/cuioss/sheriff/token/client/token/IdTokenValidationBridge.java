@@ -143,7 +143,7 @@ public class IdTokenValidationBridge {
 
     /**
      * Validates an ID token, asserts its {@code nonce}, and — when the ID token carries an
-     * {@code at_hash} — asserts that hash binds the accompanying access token (OIDC Core §3.1.3.6, M4).
+     * {@code at_hash} — asserts that hash binds the accompanying access token (OIDC Core §3.1.3.6).
      * <p>
      * {@code at_hash} is the base64url encoding of the left-most half of the hash of the ASCII octets
      * of the access token. The hash is the one of the algorithm the pipeline verified the signature of

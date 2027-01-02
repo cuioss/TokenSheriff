@@ -17,8 +17,8 @@
  * OAuth 2.0 / OpenID Connect grant flows for the client engine.
  * <p>
  * {@link de.cuioss.sheriff.token.client.flow.TokenEndpointClient} is the thin cui-http
- * {@code HttpHandler} wrapper for the authenticated back-channel token-endpoint {@code POST}
- * (design fork 1). {@link de.cuioss.sheriff.token.client.flow.ClientCredentialsFlow} drives the
+ * {@code HttpHandler} wrapper for the authenticated back-channel token-endpoint {@code POST}.
+ * {@link de.cuioss.sheriff.token.client.flow.ClientCredentialsFlow} drives the
  * {@code client_credentials} grant on top of it, validating every retrieved token through the
  * validation pipeline. {@link de.cuioss.sheriff.token.client.flow.RefreshFlow} drives the
  * {@code refresh_token} grant and {@link de.cuioss.sheriff.token.client.flow.AuthorizationCodeFlow}

@@ -212,7 +212,7 @@ public class ClientConfiguration {
      * The TCP connect timeout, in seconds, applied to every outbound discovery and back-channel call.
      * Defaults to {@value #DEFAULT_CONNECT_TIMEOUT_SECONDS} seconds. Configurable so deployments behind
      * slow networks or in latency-sensitive paths can tune the transport rather than relying on a
-     * hardcoded default (L15).
+     * hardcoded default.
      */
     @Builder.Default
     int connectTimeoutSeconds = DEFAULT_CONNECT_TIMEOUT_SECONDS;
@@ -230,7 +230,7 @@ public class ClientConfiguration {
      * the ceiling of the endpoint called — {@link #backChannelResponseMaxSize} for the token, PAR,
      * userinfo and revocation calls, {@link #discoveryDocumentMaxSize} for discovery. Defaults to
      * {@value #DEFAULT_READ_TIMEOUT_SECONDS} seconds. Configurable for the same reason as
-     * {@link #connectTimeoutSeconds} (L15).
+     * {@link #connectTimeoutSeconds}.
      */
     @Builder.Default
     int readTimeoutSeconds = DEFAULT_READ_TIMEOUT_SECONDS;
@@ -468,14 +468,14 @@ public class ClientConfiguration {
      * provided {@code backChannelOrigin} must be a bare
      * absolute {@code http}/{@code https} origin, and every {@code allowedEgressHosts} entry must be a
      * bare host without a port (see {@link EgressHostValidator}). This mirrors {@code PostLogoutRedirectValidator}, which validates every entry
-     * it accepts (L14).
+     * it accepts.
      *
      * @throws IllegalArgumentException if any field is blank, malformed, or otherwise invalid
      */
     // S107 (too many parameters) is unavoidable here: Lombok's @Builder generates a call to this
     // all-args constructor with one argument per field, so its arity is fixed by the field count.
     // Collapsing the fields into a parameter object would break that generated call; this constructor
-    // exists solely to add construction-time validation (L14) to the builder path.
+    // exists solely to add construction-time validation to the builder path.
     @SuppressWarnings("java:S107")
     ClientConfiguration(@NonNull String issuer, @NonNull String clientId, @Nullable String clientSecret,
             @NonNull ClientAuthMethod authMethod, List<String> scopes, List<String> resources,
