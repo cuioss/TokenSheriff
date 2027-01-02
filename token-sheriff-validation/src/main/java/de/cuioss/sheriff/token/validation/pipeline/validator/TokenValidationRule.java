@@ -37,6 +37,12 @@ import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
  *   <li>Enforce business rules such as maximum token freshness for sensitive endpoints</li>
  * </ul>
  * <p>
+ * <strong>Identify a token by its claims, not by its text.</strong> A rule that keeps a list of refused tokens
+ * compares the {@code jti} claim, or a set of claims that is unique for the issuer. The text of a token is not
+ * unique: the holder of a token signed with ECDSA can compute a second valid signature for it, and the last character of the
+ * signature part can carry bits that belong to no octet. Padding is refused, but a list of token texts, or of their
+ * digests, can still be passed by.
+ * <p>
  * Rules are immutable after startup. Runtime registration is not supported.
  *
  * @since 1.0

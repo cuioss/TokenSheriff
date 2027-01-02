@@ -199,8 +199,14 @@ class UncheckedThrowBoundaryTest {
                     CONSTRUCTION_TIME + " (called once from the AccessTokenCache constructor)"),
             Map.entry("de.cuioss.sheriff.token.validation.dpop.DpopConfig$DpopConfigBuilder#build",
                     CONSTRUCTION_TIME),
+            Map.entry("de.cuioss.sheriff.token.validation.jwe.JweAlgorithmPreferences#<init>", CONSTRUCTION_TIME),
             Map.entry("de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig$JweDecryptionConfigBuilder"
                     + "#build", CONSTRUCTION_TIME),
+            Map.entry("de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig$JweDecryptionConfigBuilder"
+                    + "#requireStrongKey", CONSTRUCTION_TIME + " (called by build)"),
+            Map.entry("de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig$JweDecryptionConfigBuilder"
+                    + "#requireUsableKey", CONSTRUCTION_TIME + " (called by build)"),
+            Map.entry("de.cuioss.sheriff.token.validation.util.StrictBase64Url#decode", ALREADY_TRANSLATED),
             Map.entry("de.cuioss.sheriff.token.validation.jwks.key.JWKSKeyLoader$JWKSKeyLoaderBuilder#build",
                     CONSTRUCTION_TIME),
             Map.entry("de.cuioss.sheriff.token.validation.logout.LogoutTokenReplayGuard#<init>",

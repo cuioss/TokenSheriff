@@ -899,6 +899,24 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
      */
     @Override
     public Optional<KeyInfo> getKeyInfo(String kid) {
+        Optional<KeyInfo> loaded = getLoadedKeyInfo(kid);
+        if (loaded.isPresent()) {
+            return loaded;
+        }
+        Optional<Duration> window = config.getUnknownKidRefreshWindow();
+        if (window.isPresent() && currentKeys.get() != null) {
+            scheduleUnknownKidRefresh(kid, window.get());
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Looks the key id up in the installed key set and then in the retired key sets within the grace period.
+     */
+    @Override
+    public Optional<KeyInfo> getLoadedKeyInfo(String kid) {
         // Check current keys
         JWKSKeyLoader current = currentKeys.get();
         if (current != null) {
@@ -910,11 +928,6 @@ public class HttpJwksLoader implements JwksLoader, LoadingStatusProvider, AutoCl
         for (JWKSKeyLoader retired : retiredKeySetsInGrace()) {
             Optional<KeyInfo> key = retired.getKeyInfo(kid);
             if (key.isPresent()) return key;
-        }
-
-        Optional<Duration> window = config.getUnknownKidRefreshWindow();
-        if (window.isPresent() && current != null) {
-            scheduleUnknownKidRefresh(kid, window.get());
         }
         return Optional.empty();
     }

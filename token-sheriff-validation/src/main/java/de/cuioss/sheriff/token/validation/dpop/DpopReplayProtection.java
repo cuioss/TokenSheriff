@@ -15,17 +15,26 @@
  */
 package de.cuioss.sheriff.token.validation.dpop;
 
+import de.cuioss.sheriff.token.validation.util.Sha256Util;
 import de.cuioss.tools.logging.CuiLogger;
 
 import java.io.Closeable;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Thread-safe jti replay protection for DPoP proofs per RFC 9449 Section 11.1.
  * <p>
- * Tracks previously seen {@code jti} values to prevent replay attacks. Each jti
- * is stored with its insertion timestamp and evicted after the configured TTL.
+ * Tracks previously seen {@code jti} values to prevent replay attacks. The SHA-256 digest of each jti
+ * is stored with its insertion timestamp and evicted after the configured TTL. The sender picks the jti and
+ * its length; an entry has the same size for each, and the store holds no text of a proof.
+ * </p>
+ * <p>
+ * The store is held in memory by one {@code TokenValidator}. Another node does not know its entries, and a
+ * restart loses them: a proof that is still fresh is then accepted once more.
  * </p>
  * <p>
  * This instance is shared across all issuers since jti values must be globally
@@ -65,10 +74,10 @@ public class DpopReplayProtection implements Closeable {
     }
 
     /** Queue node referencing the map entry it was created for; stale once the map holds another value. */
-    private record Node(String jti, Entry entry) {
+    private record Node(String digest, Entry entry) {
     }
 
-    /** Source of truth for replay decisions. */
+    /** Source of truth for replay decisions, by the digest of the jti. */
     private final ConcurrentHashMap<String, Entry> seenJti = new ConcurrentHashMap<>();
     /** Insertion-ordered references to map entries; nodes whose entry was replaced or removed are skipped. */
     private final ConcurrentLinkedQueue<Node> insertionQueue = new ConcurrentLinkedQueue<>();
@@ -106,23 +115,24 @@ public class DpopReplayProtection implements Closeable {
      * @return {@code true} if the jti is new (not a replay), {@code false} if already seen
      */
     public boolean checkAndStore(String jti) {
+        String digest = HexFormat.of().formatHex(Sha256Util.digest(jti.getBytes(StandardCharsets.UTF_8)));
         long now = System.currentTimeMillis();
 
         Entry newEntry = new Entry(insertionCounter.getAndIncrement(), now);
 
         // Atomically store only if absent, preventing race conditions
-        Entry existing = seenJti.putIfAbsent(jti, newEntry);
+        Entry existing = seenJti.putIfAbsent(digest, newEntry);
 
         if (existing != null) {
             // Entry exists - accept only if it has expired and the atomic replacement wins
-            if ((now - existing.timestampMillis()) >= ttlMillis && seenJti.replace(jti, existing, newEntry)) {
-                insertionQueue.offer(new Node(jti, newEntry));
+            if ((now - existing.timestampMillis()) >= ttlMillis && seenJti.replace(digest, existing, newEntry)) {
+                insertionQueue.offer(new Node(digest, newEntry));
                 return true;
             }
             return false;
         }
 
-        insertionQueue.offer(new Node(jti, newEntry));
+        insertionQueue.offer(new Node(digest, newEntry));
 
         // Successfully stored new jti - evict oldest expired entries if over the soft cap
         if (seenJti.size() > maxSize) {
@@ -130,6 +140,15 @@ public class DpopReplayProtection implements Closeable {
         }
 
         return true; // New jti, not a replay
+    }
+
+    /**
+     * The keys the store holds. Package-private probe that lets a test show that none is a raw jti.
+     *
+     * @return a copy of the keys
+     */
+    Set<String> storedKeys() {
+        return Set.copyOf(seenJti.keySet());
     }
 
     /**
@@ -160,7 +179,7 @@ public class DpopReplayProtection implements Closeable {
                     iterator.remove();
                 } else if (isExpired(node.entry(), now)) {
                     iterator.remove();
-                    if (seenJti.remove(node.jti(), node.entry())) {
+                    if (seenJti.remove(node.digest(), node.entry())) {
                         removed++;
                     }
                 }
@@ -189,7 +208,7 @@ public class DpopReplayProtection implements Closeable {
                     insertionQueue.poll();
                 } else if (isExpired(head.entry(), now)) {
                     insertionQueue.poll();
-                    if (seenJti.remove(head.jti(), head.entry())) {
+                    if (seenJti.remove(head.digest(), head.entry())) {
                         evicted++;
                         remaining--;
                     }
@@ -208,7 +227,7 @@ public class DpopReplayProtection implements Closeable {
 
     /** A node is stale once the map no longer holds its entry (replaced after expiry, or removed). */
     private boolean isStale(Node node) {
-        return !node.entry().equals(seenJti.get(node.jti()));
+        return !node.entry().equals(seenJti.get(node.digest()));
     }
 
     private boolean isExpired(Entry entry, long now) {

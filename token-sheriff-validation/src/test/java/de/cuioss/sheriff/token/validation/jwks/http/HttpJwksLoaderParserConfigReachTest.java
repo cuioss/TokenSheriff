@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.commons.transport.HttpJwksLoaderConfig;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.commons.transport.ParserConfig;
 import de.cuioss.sheriff.token.commons.transport.TransportLogMessages;
+import de.cuioss.sheriff.token.validation.test.InMemoryKeyMaterialHandler;
 import de.cuioss.sheriff.token.validation.test.dispatcher.JwksResolveDispatcher;
 import de.cuioss.sheriff.token.validation.test.dispatcher.StallingKeyServer;
 import de.cuioss.sheriff.token.validation.test.dispatcher.WellKnownDispatcher;
@@ -99,10 +100,13 @@ class HttpJwksLoaderParserConfigReachTest {
                 .retryConfig(RetryConfig.builder().maxAttempts(1).build());
     }
 
-    /** A discovery document whose issuer is longer than {@link #BELOW_A_KEY_VALUE}, as a complete HTTP answer. */
+    /**
+     * A discovery document whose issuer is longer than {@link #BELOW_A_KEY_VALUE}, as a complete HTTP answer. The
+     * server gives this answer to every request, so the document is a key set as well.
+     */
     private static byte[] discoveryAnswerWithALongIssuer(StallingKeyServer keyServer) {
         String body = "{\"issuer\":\"" + keyServer.url("/" + "x".repeat(300)) + "\",\"jwks_uri\":\""
-                + keyServer.url("/jwks") + "\"}";
+                + keyServer.url("/jwks") + "\"," + InMemoryKeyMaterialHandler.createDefaultJwks().strip().substring(1);
         return ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                 + body.getBytes(StandardCharsets.UTF_8).length + "\r\nConnection: close\r\n\r\n" + body)
                 .getBytes(StandardCharsets.UTF_8);

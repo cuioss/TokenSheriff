@@ -221,7 +221,7 @@ class JweDecryptorEcdhEsAndCompressionTest {
 
             TokenValidationException ex = assertThrows(TokenValidationException.class,
                     () -> decryptor.decrypt(parts, header, config, counter));
-            assertTrue(ex.getMessage().contains("Ephemeral EC point"),
+            assertTrue(ex.getMessage().contains("EC point does not lie on curve P-256"),
                     "An off-curve ephemeral point must be rejected by the independent on-curve check, but was: "
                             + ex.getMessage());
         }

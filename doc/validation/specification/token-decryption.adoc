@@ -66,6 +66,8 @@ image::../../resources/diagrams/jwe-key-locations.svg["JWE key locations — sig
 
 In a production OIDC deployment, the Resource Server publishes its encryption public key via a JWKS endpoint (with `use: "enc"`). The Authorization Server fetches this key and uses it to encrypt tokens.
 
+Token-Sheriff does not publish the key: neither the library nor the Quarkus extension has an endpoint for it. The application, or whoever operates it, publishes the public key in one of the ways below.
+
 image::../../resources/diagrams/jwe-key-exchange.svg["OIDC encryption-key exchange — the RS publishes a JWKS with a use:enc key, registers its jwks_uri, and the AS fetches that key to encrypt tokens", align=center]
 
 === Key Discovery Mechanisms
@@ -91,7 +93,15 @@ No new JWKS fetching is needed for decryption keys — the library only needs th
 
 == Core vs Quarkus Responsibility Split
 
-image::../../resources/diagrams/jwe-responsibility-split.svg["JWE responsibility split — the library owns the crypto (config, decryptor, JWE detection) and the Quarkus runtime owns key loading, the encryption-key JWKS endpoint, and rotation", align=center]
+image::../../resources/diagrams/jwe-responsibility-split.svg["JWE responsibility split — the library owns the crypto (config, decryptor, JWE detection) and the Quarkus runtime loads the keys at the start; the application publishes the public key and replaces keys", align=center]
+
+The Quarkus extension reads the private keys once, when the application starts. To replace a key:
+
+. Configure the new key beside the old one (`sheriff.token.jwe.decryption-keys.<kid>.path`) and restart the application.
+. Publish the new public key, so that the Authorization Server encrypts with it.
+. Remove the old key, and restart, once no token encrypted with it is valid any more.
+
+Set `sheriff.token.jwe.default-key-id` whenever more than one key is configured. Without it, the key for a token that names no `kid` is the first one the configuration reports, and that order is not guaranteed.
 
 == Internal Pipeline Architecture
 
@@ -161,6 +171,13 @@ image::../../resources/diagrams/jwe-decryption-steps.svg["Detailed JWE decryptio
 
 `JweDecryptionConfig` accepts only `java.security.PrivateKey` objects. Key loading is the Quarkus module's responsibility.
 
+`build()` refuses a key that is too weak, and the message names the key id:
+
+* an RSA key below 2048 bits
+* an EC key on another curve than P-256, P-384 or P-521
+
+A key that does not expose its size, as a key held by a hardware token does, cannot be judged and is accepted.
+
 [source,java]
 ----
 JweDecryptionConfig config = JweDecryptionConfig.builder()
@@ -177,9 +194,16 @@ TokenValidator validator = TokenValidator.builder()
 
 == Security Considerations
 
+=== Encryption Is No Proof of Origin
+
+The public key is public, so anybody can encrypt with it. What a token says is trusted for its inner signature alone:
+
+* A configured decryption key does not make encryption mandatory. A signed token that is not encrypted is still accepted.
+* Whoever holds a signed token can encrypt it again. Two different encrypted texts can therefore carry the same token, and a list of refused tokens must compare claims such as `jti`, not texts.
+
 === RSA1_5 Rejection
 
-The RSA1_5 (RSAES-PKCS1-v1_5) key management algorithm is explicitly rejected due to the Bleichenbacher padding oracle attack. `JweAlgorithmPreferences.REJECTED_KEY_ALGORITHMS` is checked before any cryptographic operation.
+The RSA1_5 (RSAES-PKCS1-v1_5) key management algorithm is explicitly rejected due to the Bleichenbacher padding oracle attack. `JweAlgorithmPreferences.REJECTED_KEY_ALGORITHMS` is checked before any cryptographic operation, and `JweAlgorithmPreferences` cannot be created with an algorithm of that set.
 
 === Compression Bomb Protection
 
@@ -188,6 +212,10 @@ When `zip="DEF"` (DEFLATE compression), decompressed content is limited to 256 K
 === Constant-Time MAC Comparison
 
 AES-CBC-HS authentication tag validation uses `MessageDigest.isEqual()` for constant-time comparison, preventing timing side-channel attacks.
+
+=== Authentication Tag Length and Padding
+
+An AES-GCM authentication tag must have 16 octets (https://datatracker.ietf.org/doc/html/rfc7518#section-5.3[RFC 7518 Section 5.3]); a token with a tag of another length is rejected before decryption with a `JWE_DECRYPTION_FAILED` security event. A part with Base64 padding (`=`) is rejected as well, because https://datatracker.ietf.org/doc/html/rfc7515#section-2[RFC 7515 Section 2] encodes without it.
 
 === Uniform CEK Unwrap Failure
 

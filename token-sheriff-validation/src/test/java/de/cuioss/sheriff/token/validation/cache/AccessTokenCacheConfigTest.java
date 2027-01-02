@@ -20,7 +20,9 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.metrics.TokenValidatorMonitorConfig;
+import de.cuioss.sheriff.token.validation.test.InMemoryKeyMaterialHandler;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
 import org.junit.jupiter.api.Test;
@@ -29,10 +31,15 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AccessTokenCacheConfigTest {
+
+    private static final KeyInfo SIGNING_KEY = new KeyInfo(InMemoryKeyMaterialHandler.getDefaultPublicKey(), "RS256",
+            InMemoryKeyMaterialHandler.DEFAULT_KEY_ID);
+    private static final Predicate<CachedToken> KEY_ACTIVE = entry -> SIGNING_KEY.equals(entry.getSigningKey());
 
     @Test
     void defaultConfig() {
@@ -113,11 +120,11 @@ class AccessTokenCacheConfigTest {
                 .measurementTypes(TokenValidatorMonitorConfig.ALL_MEASUREMENT_TYPES)
                 .build()
                 .createMonitor();
-        Optional<AccessTokenContent> cached = cache.get("token", performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached = cache.get("token", performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         AccessTokenContent result;
         if (cached.isEmpty()) {
             result = expectedContent;
-            cache.put("token", result, new ValidationContext(0, null), performanceMonitor);
+            cache.put("token", result, SIGNING_KEY, new ValidationContext(0, null), performanceMonitor);
         } else {
             result = cached.get();
         }

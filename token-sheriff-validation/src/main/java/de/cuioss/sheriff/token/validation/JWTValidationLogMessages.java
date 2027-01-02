@@ -262,7 +262,7 @@ public final class JWTValidationLogMessages {
         public static final LogRecord JWK_INVALID_ALGORITHM = LogRecordModel.builder()
                 .prefix(PREFIX)
                 .identifier(120)
-                .template("Invalid or unsupported algorithm: %s")
+                .template("Invalid or unsupported algorithm: %s for a key of type %s with the key ID: %s")
                 .build();
 
         public static final LogRecord BACKGROUND_REFRESH_FAILED = LogRecordModel.builder()
@@ -630,6 +630,38 @@ public final class JWTValidationLogMessages {
                 .prefix(PREFIX)
                 .identifier(182)
                 .template("Failed to validate the token signature: %s")
+                .build();
+
+        /**
+         * The {@code cnf} claim of an access token names a confirmation method this library does not
+         * check, as {@code x5t#S256}. The token is not refused for it. The argument is the sanitised list
+         * of the methods.
+         */
+        public static final LogRecord DPOP_CNF_METHOD_NOT_CHECKED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(183)
+                .template("Access token is bound by a confirmation method (cnf) that is not checked: %s")
+                .build();
+
+        /**
+         * The {@code cnf.jkt} claim of an access token is present and no string, so the key the token is
+         * bound to is unknown. The token is refused.
+         */
+        public static final LogRecord DPOP_CNF_JKT_INVALID = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(184)
+                .template("Access token names no usable confirmation key: %s")
+                .build();
+
+        /**
+         * A key of a key set was published with a private member, as {@code d}. The key stays usable, but
+         * whoever reads the key set can sign tokens with it. The argument is the sanitised key id, never the
+         * value.
+         */
+        public static final LogRecord JWK_PRIVATE_MEMBER_PUBLISHED = LogRecordModel.builder()
+                .prefix(PREFIX)
+                .identifier(185)
+                .template("The key set publishes private key material with the key ID: %s. Replace this key at the issuer")
                 .build();
 
     }

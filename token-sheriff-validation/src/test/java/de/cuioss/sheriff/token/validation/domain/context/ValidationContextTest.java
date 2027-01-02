@@ -19,7 +19,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -180,6 +182,14 @@ class ValidationContextTest {
             // expiration + clockSkew == currentTime + 1s: still valid
             var expiration = FIXED_TIME.minusSeconds(CLOCK_SKEW - 1L);
             assertFalse(ctx.isExpired(expiration));
+        }
+
+        @Test
+        @DisplayName("Should judge the largest date as not expired")
+        void shouldAcceptLargestDate() {
+            var ctx = new ValidationContext(FIXED_TIME, CLOCK_SKEW, null);
+
+            assertFalse(ctx.isExpired(LocalDateTime.MAX.atOffset(ZoneOffset.UTC)));
         }
 
         @Test

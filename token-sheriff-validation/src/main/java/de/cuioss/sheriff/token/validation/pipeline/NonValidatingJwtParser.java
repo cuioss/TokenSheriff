@@ -24,6 +24,8 @@ import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
 import de.cuioss.sheriff.token.validation.jwe.JweDecryptionConfig;
 import de.cuioss.sheriff.token.validation.jwe.JweDecryptor;
+import de.cuioss.sheriff.token.validation.util.JsonStructureBounds;
+import de.cuioss.sheriff.token.validation.util.StrictBase64Url;
 import de.cuioss.tools.base.Preconditions;
 import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
@@ -33,8 +35,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * This class provides a unified way to parse JWT tokens and extract common information
@@ -632,7 +634,7 @@ public class NonValidatingJwtParser {
      */
     private byte[] decodeBase64UrlPart(String encodedPart, boolean logWarnings, boolean trackSecurityEvents) {
         try {
-            byte[] decodedBytes = Base64.getUrlDecoder().decode(encodedPart);
+            byte[] decodedBytes = StrictBase64Url.decode(encodedPart);
 
             // Check payload size limit to prevent memory exhaustion attacks
             if (decodedBytes.length > config.getMaxPayloadSize()) {
@@ -645,7 +647,15 @@ public class NonValidatingJwtParser {
             // Enforce structural bounds (nesting depth / array size) before handing the bytes to
             // DSL-JSON, so a deeply-nested or oversized-array payload fails closed with a typed
             // exception rather than risking a StackOverflowError during recursive parsing.
-            enforceStructuralBounds(decodedBytes, logWarnings, trackSecurityEvents);
+            Optional<JsonStructureBounds.Violation> violation = JsonStructureBounds.violation(decodedBytes, config);
+            if (violation.isPresent()) {
+                String reason = violation.get().reason();
+                if (violation.get().malformed()) {
+                    throw rejectUndecodablePart("Failed to decode token part: " + reason, null,
+                            logWarnings, trackSecurityEvents);
+                }
+                throw rejectStructuralBounds(reason, logWarnings, trackSecurityEvents);
+            }
 
             return decodedBytes;
         } catch (IllegalArgumentException e) {
@@ -683,74 +693,6 @@ public class NonValidatingJwtParser {
             throw new TokenValidationException(SecurityEventCounter.EventType.FAILED_TO_DECODE_JWT, message);
         }
         throw new TokenValidationException(SecurityEventCounter.EventType.FAILED_TO_DECODE_JWT, message, cause);
-    }
-
-    /**
-     * Scans decoded JSON bytes and enforces the configured nesting-depth and array-size bounds.
-     * <p>
-     * The scan is a single linear pass that tracks string state (so braces/brackets inside string
-     * literals are ignored) and, for every object/array frame, its depth and — for arrays — its
-     * element count. Exceeding {@link ParserConfig#getMaxNestingDepth()} or
-     * {@link ParserConfig#getMaxArraySize()} fails closed with a typed
-     * {@link TokenValidationException}.
-     *
-     * @param jsonBytes            the decoded (UTF-8) JSON bytes of a single JWT part
-     * @param logWarnings          whether a bounds violation is logged
-     * @param trackSecurityEvents  whether a bounds violation is counted
-     */
-    @SuppressWarnings({"java:S3776", "java:S6916"}) // single-pass state-tracking scan is a deliberate security-critical
-    // DoS bound check; splitting the switch cases or the method risks introducing a subtle parsing bug
-    private void enforceStructuralBounds(byte[] jsonBytes, boolean logWarnings, boolean trackSecurityEvents) {
-        final int maxDepth = config.getMaxNestingDepth();
-        final int maxArraySize = config.getMaxArraySize();
-        final boolean[] frameIsArray = new boolean[maxDepth + 1];
-        final int[] frameElementCount = new int[maxDepth + 1];
-        int depth = 0;
-        boolean inString = false;
-        boolean escaped = false;
-
-        for (byte rawByte : jsonBytes) {
-            char c = (char) rawByte;
-            if (inString) {
-                if (escaped) {
-                    escaped = false;
-                } else if (c == '\\') {
-                    escaped = true;
-                } else if (c == '"') {
-                    inString = false;
-                }
-                continue;
-            }
-            switch (c) {
-                case '"' -> inString = true;
-                case '{', '[' -> {
-                    depth++;
-                    if (depth > maxDepth) {
-                        throw rejectStructuralBounds("nesting depth exceeds the configured maximum of " + maxDepth,
-                                logWarnings, trackSecurityEvents);
-                    }
-                    frameIsArray[depth] = c == '[';
-                    frameElementCount[depth] = 0;
-                }
-                case '}', ']' -> {
-                    if (depth > 0) {
-                        depth--;
-                    }
-                }
-                case ',' -> {
-                    if (depth > 0 && frameIsArray[depth]) {
-                        frameElementCount[depth]++;
-                        if (frameElementCount[depth] >= maxArraySize) {
-                            throw rejectStructuralBounds("array size exceeds the configured maximum of " + maxArraySize,
-                                    logWarnings, trackSecurityEvents);
-                        }
-                    }
-                }
-                default -> {
-                    // structural scan ignores all other characters
-                }
-            }
-        }
     }
 
     /**

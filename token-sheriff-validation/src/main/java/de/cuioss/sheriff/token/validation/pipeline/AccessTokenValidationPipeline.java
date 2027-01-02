@@ -22,12 +22,14 @@ import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.TokenType;
 import de.cuioss.sheriff.token.validation.cache.AccessTokenCache;
 import de.cuioss.sheriff.token.validation.cache.AccessTokenCacheConfig;
+import de.cuioss.sheriff.token.validation.cache.CachedToken;
 import de.cuioss.sheriff.token.validation.domain.context.AccessTokenRequest;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.dpop.DpopProofValidator;
 import de.cuioss.sheriff.token.validation.dpop.DpopSchemeRule;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.metrics.MeasurementType;
 import de.cuioss.sheriff.token.validation.metrics.MetricsTicker;
 import de.cuioss.sheriff.token.validation.metrics.MetricsTickerFactory;
@@ -159,9 +161,11 @@ public class AccessTokenValidationPipeline {
      * without performing expensive cryptographic operations. Before a cached token is
      * returned, the cache enforces the issuing issuer's own time policy — its clock skew
      * tolerance for the expiry and its maximum token age — then the issuer is resolved again,
-     * so a cached token of an issuer whose JWKS loader is no longer {@code OK} is rejected,
-     * and only then are the DPoP proof and the custom validation rules run against the
-     * cached token.
+     * so a cached token of an issuer whose JWKS loader is no longer {@code OK} is rejected.
+     * Then the key that signed the token must still be active or within its grace period: when its
+     * key id names no key any more, the token is refused, and when it names another key, the token is
+     * validated in full. Only then are the DPoP proof and the custom validation rules run against
+     * the cached token.
      *
      * @param request the access token validation request (token string guaranteed non-null, non-blank, within size limits)
      * @return the validated access token content
@@ -176,30 +180,10 @@ public class AccessTokenValidationPipeline {
         // Create current time once for cache and validation context consistency
         OffsetDateTime now = OffsetDateTime.now(clock);
 
-        // 1. CHECK CACHE FIRST - before any expensive parsing.
-        // The cache enforces the issuer's own expiry clock skew and max token age on every hit
-        // (throwing TOKEN_EXPIRED / TOKEN_AGE_EXCEEDED), before DPoP and custom rules run below.
-        Optional<AccessTokenContent> cached = cache.get(tokenString, performanceMonitor, now);
+        // 1. CHECK CACHE FIRST - before any expensive parsing
+        Optional<AccessTokenContent> cached = validateFromCache(request, now);
         if (cached.isPresent()) {
-            LOGGER.debug("Access token retrieved from cache");
-            AccessTokenContent cachedToken = cached.get();
-            // Re-resolve the issuer on every cache hit: resolveConfig admits only an issuer whose
-            // loader is OK, so a token cached before the loader degraded (for example past its
-            // maximum key staleness) is rejected like any other token of that issuer. The lookup
-            // is a lock-free map read plus a status read on the hot path.
-            IssuerConfig cachedIssuerConfig = issuerConfigCache.resolveConfig(cachedToken.getIssuer());
-            // Still validate DPoP proof even for cached tokens (proofs must be fresh per request)
-            runDpopValidation(request, cachedToken.getIssuer(), tokenString);
-            // Re-run custom validation rules on every cache hit (M5): a stateful custom rule
-            // (revocation, dynamic policy, rate limit) must be honored on each request and must not
-            // be bypassed by the cache. Without this, a token that passed once would be served
-            // indefinitely even after a rule flips to reject it.
-            if (!customValidationRules.isEmpty()) {
-                ValidationContext cacheHitContext = new ValidationContext(now,
-                        cachedIssuerConfig.getClockSkewSeconds(), cachedIssuerConfig.getMaxTokenAgeSeconds());
-                runCustomRules(cachedToken, cacheHitContext);
-            }
-            return cachedToken;
+            return cached.get();
         }
 
         // 2. Parse token (with TOKEN_PARSING metrics)
@@ -247,9 +231,10 @@ public class AccessTokenValidationPipeline {
 
         // 6. Validate signature (with SIGNATURE_VALIDATION metrics) ← MOST expensive operation
         MetricsTicker signatureTicker = MetricsTickerFactory.createStartedTicker(MeasurementType.SIGNATURE_VALIDATION, performanceMonitor);
+        KeyInfo signingKey;
         try {
-            ValidatorLookup.getOrThrow(signatureValidators, issuerConfig.getIssuerIdentifier(), "signature validator")
-                    .validateSignature(decodedJwt);
+            signingKey = ValidatorLookup.getOrThrow(signatureValidators, issuerConfig.getIssuerIdentifier(), "signature validator")
+                    .validateSignature(decodedJwt).key();
         } finally {
             signatureTicker.stopAndRecord();
         }
@@ -298,10 +283,60 @@ public class AccessTokenValidationPipeline {
 
         LOGGER.debug("Token successfully validated");
 
-        // 9. Store in cache for future lookups, together with this issuer's time policy
-        cache.put(tokenString, validatedToken, context, performanceMonitor);
+        // 9. Store in cache for future lookups, together with its key and this issuer's time policy
+        cache.put(tokenString, validatedToken, signingKey, context, performanceMonitor);
 
         return validatedToken;
+    }
+
+    /**
+     * Validates a token that is in the cache. The cache enforces the issuer's own expiry clock skew and max
+     * token age on every hit (throwing TOKEN_EXPIRED / TOKEN_AGE_EXCEEDED). The issuer, the signing key, the
+     * DPoP proof and the custom rules are checked here, in that order.
+     *
+     * @param request the validation request
+     * @param now     the time of this validation
+     * @return the content, or empty when the token is not cached or has to be validated in full
+     * @throws TokenValidationException if a check refuses the token
+     */
+    private Optional<AccessTokenContent> validateFromCache(AccessTokenRequest request, OffsetDateTime now) {
+        String tokenString = request.tokenString();
+        Optional<AccessTokenContent> hit = cache.get(tokenString, performanceMonitor, now, this::isSigningKeyActive);
+        if (hit.isEmpty()) {
+            return hit;
+        }
+        LOGGER.debug("Access token retrieved from cache");
+        AccessTokenContent cachedToken = hit.get();
+        // Still validate DPoP proof even for cached tokens (proofs must be fresh per request)
+        runDpopValidation(request, cachedToken.getIssuer(), tokenString);
+        // Re-run custom validation rules on every cache hit (M5): a stateful custom rule
+        // (revocation, dynamic policy, rate limit) must be honored on each request and must not
+        // be bypassed by the cache. Without this, a token that passed once would be served
+        // indefinitely even after a rule flips to reject it.
+        if (!customValidationRules.isEmpty()) {
+            IssuerConfig issuerConfig = issuerConfigCache.resolveConfig(cachedToken.getIssuer());
+            runCustomRules(cachedToken, new ValidationContext(now,
+                    issuerConfig.getClockSkewSeconds(), issuerConfig.getMaxTokenAgeSeconds()));
+        }
+        return hit;
+    }
+
+    /**
+     * Checks that the issuer of a cached token is still served and that the key which signed the token is
+     * active or within its grace period (VALIDATION-4.5). The check never starts a fetch.
+     *
+     * @return {@code false} when the key id names another key now
+     * @throws TokenValidationException when the issuer is not served, or with {@code KEY_NOT_FOUND} when the
+     *                                  key id names no key any more
+     */
+    private boolean isSigningKeyActive(CachedToken cachedToken) {
+        // Re-resolve the issuer on every cache hit: resolveConfig admits only an issuer whose
+        // loader is OK, so a token cached before the loader degraded (for example past its
+        // maximum key staleness) is rejected like any other token of that issuer. The lookup
+        // is a lock-free map read plus a status read on the hot path.
+        IssuerConfig issuerConfig = issuerConfigCache.resolveConfig(cachedToken.getContent().getIssuer());
+        return ValidatorLookup.getOrThrow(signatureValidators, issuerConfig.getIssuerIdentifier(), "signature validator")
+                .isSigningKeyActive(cachedToken.getSigningKey());
     }
 
     /**

@@ -73,12 +73,12 @@ class KeyProcessorTest {
 
         @ParameterizedTest(name = "{0} key labelled {1} is dropped")
         @CsvSource({
-                "ES256, P-256, ES384",
-                "ES384, P-384, ES256",
-                "ES256, P-256, RS256"
+                "ES256, P-256, ES384, EC_KEY_PARSE_FAILED",
+                "ES384, P-384, ES256, EC_KEY_PARSE_FAILED",
+                "ES256, P-256, RS256, JWK_INVALID_ALGORITHM"
         })
         @DisplayName("Should drop an EC key whose alg differs from the curve-derived algorithm")
-        void shouldDropKeyWithMismatchingAlg(Algorithm keyAlgorithm, String curve, String alg) {
+        void shouldDropKeyWithMismatchingAlg(Algorithm keyAlgorithm, String curve, String alg, String expectedRecord) {
             JwkKey jwk = ecJwk(keyAlgorithm, curve, alg);
 
             Optional<KeyInfo> result = processor.processKey(jwk);
@@ -86,7 +86,13 @@ class KeyProcessorTest {
             assertTrue(result.isEmpty(), "A " + curve + " key labelled " + alg + " must not be installed");
             assertEquals(1, counter.getCount(EventType.JWKS_JSON_PARSE_FAILED), "Counted exactly once");
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN,
-                    JWTValidationLogMessages.WARN.EC_KEY_PARSE_FAILED.resolveIdentifierString());
+                    recordOf(expectedRecord).resolveIdentifierString());
+        }
+
+        private static LogRecord recordOf(String name) {
+            return "EC_KEY_PARSE_FAILED".equals(name)
+                    ? JWTValidationLogMessages.WARN.EC_KEY_PARSE_FAILED
+                    : JWTValidationLogMessages.WARN.JWK_INVALID_ALGORITHM;
         }
     }
 

@@ -102,6 +102,8 @@ For security reasons, only the following signature algorithms shall be supported
 
 NOTE: ECDSA, EdDSA, and RSASSA-PSS algorithms are preferred over RSASSA-PKCS1-v1_5 (RS*). While RS* algorithms remain supported for broad interoperability, RSASSA-PSS (PS*) is recommended by https://www.rfc-editor.org/rfc/rfc8017.html#section-8[RFC 8017] as the successor scheme. EdDSA (Ed25519) is listed as a supported algorithm in the https://openid.net/specs/fapi-2_0-security-profile.html[FAPI 2.0 Security Profile] and is defined in https://datatracker.ietf.org/doc/html/rfc8037[RFC 8037 - CFRG Elliptic Curve Signatures in JOSE]. The default algorithm catalog is `JwsAlgorithm`; its declaration order is informational only: acceptance is by membership in the supported set, and the token's own header names the algorithm.
 
+A key verifies the algorithm its JWK names (`alg`) and no other (https://datatracker.ietf.org/doc/html/rfc8725#section-3.1[RFC 8725 Section 3.1]). An RSA key whose JWK names no `alg` verifies every RS* and PS* algorithm; an EC key without `alg` verifies the one its curve fixes. A JWK whose `use` is not `sig`, or whose `key_ops` lacks `verify`, is not used to verify signatures.
+
 The following algorithms shall NOT be supported due to security concerns:
 
 * HS256, HS384, HS512 (HMAC with SHA-2) - Vulnerable to https://auth0.com/blog/critical-vulnerabilities-in-json-web-token-libraries/[key confusion attacks] when used in combination with RSA public keys
@@ -264,6 +266,7 @@ Key requirements:
 * Automatically clean up expired keys beyond the grace period
 * Limit the number of retained retired key sets to prevent unbounded memory growth
 * Prevent unnecessary key rotation when JWKS content has not changed
+* Apply the same rule to a token served from the access-token cache: a hit is accepted only while the key that signed the token is active or within its grace period. The check reads the loaded keys and never starts a fetch
 
 This ensures that tokens signed with recently rotated keys remain valid during the transition period, preventing service disruptions for in-flight requests.
 
@@ -464,6 +467,9 @@ The library must support optional per-issuer validation of DPoP (Demonstrating P
 * When `dpop.enabled=true` for an issuer, tokens with a `cnf.jkt` claim are validated against the DPoP proof JWT from the `DPoP` HTTP header
 * When `dpop.required=true`, tokens without a `cnf.jkt` claim are rejected
 * When `dpop.required=false` (default), tokens without a `cnf.jkt` claim pass normally (bearer mode)
+* A `cnf` claim that names another confirmation method, as `x5t#S256` of a certificate-bound token (https://datatracker.ietf.org/doc/html/rfc8705[RFC 8705]), is not enforced: the token is judged by its `cnf.jkt` alone, and as unbound without one, and the record `TokenSheriff-183` is logged. A `cnf.jkt` that is not a string is refused. For an issuer with `dpop.enabled=false` the `cnf` claim is not read
+* A proof is checked in this order: its structure and size limits, its key against `cnf.jkt`, its claims, its signature, and last its `jti`. Only a proof that passed every other check stores its `jti`
+* A proof whose JWK carries a private member is refused
 * DPoP validation includes: JWT format and signature verification, JWK Thumbprint (https://datatracker.ietf.org/doc/html/rfc7638[RFC 7638]) binding against `cnf.jkt`, access token hash (`ath`) verification, `iat` freshness check, and `jti` replay prevention
 * Only asymmetric algorithms are permitted in DPoP proofs (HMAC and "none" are rejected)
 * The authorization scheme is judged when the `Authorization` header of the request carries the token under validation (https://datatracker.ietf.org/doc/html/rfc9449#section-7.1[RFC 9449 §7.1] and https://datatracker.ietf.org/doc/html/rfc9449#section-7.2[§7.2]):
@@ -471,6 +477,7 @@ The library must support optional per-issuer validation of DPoP (Demonstrating P
 ** for an issuer with `dpop.enabled=true`, a token with a `cnf.jkt` claim sent with the `Bearer` scheme is refused
 ** a token without a `cnf.jkt` claim is accepted with the `Bearer` scheme as before, unless `dpop.required=true`
 ** a token read from another place, such as a cookie, has no scheme and is not judged by one
+* A `jti` is kept, as its SHA-256 digest, at least for the maximum age of the proof plus the clock skew of the issuer. The store belongs to one validator: a replay at another node, or at the same node after a restart, is not recognized while the proof is inside its maximum age
 * A refusal for the scheme counts the security event `DPOP_SCHEME_MISMATCH` and is made before the proof is read, so it stores no `jti`
 * The Quarkus extension reads both schemes, validates a request once, so one request stores one `jti`, and adds `WWW-Authenticate: DPoP` with the accepted algorithms (`algs`) to a 401 answer when an issuer has DPoP enabled
 

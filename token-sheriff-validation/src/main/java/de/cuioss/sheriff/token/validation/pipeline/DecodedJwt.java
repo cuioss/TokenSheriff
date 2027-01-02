@@ -20,9 +20,9 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimName;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.json.MapRepresentation;
+import de.cuioss.sheriff.token.validation.util.StrictBase64Url;
 
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -119,12 +119,12 @@ String rawToken
      * guarantees a non-null parts array with exactly 3 elements.
      *
      * @return the decoded signature bytes, never null
-     * @throws TokenValidationException if the signature cannot be decoded from Base64URL format
+     * @throws TokenValidationException if the signature is not valid Base64URL or carries padding
      */
     public byte[] getSignatureAsDecodedBytes() {
         // Decode the signature from Base64URL
         try {
-            return Base64.getUrlDecoder().decode(parts[2]);
+            return StrictBase64Url.decode(parts[2]);
         } catch (IllegalArgumentException e) {
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.SIGNATURE_VALIDATION_FAILED,

@@ -16,6 +16,9 @@
 package de.cuioss.sheriff.token.validation.jwks.key;
 
 import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
+import de.cuioss.sheriff.token.commons.events.SecurityEventCounter.EventType;
+import de.cuioss.sheriff.token.commons.transport.JwkKey;
+import de.cuioss.sheriff.token.commons.transport.Jwks;
 import de.cuioss.sheriff.token.commons.transport.JwksType;
 import de.cuioss.sheriff.token.commons.transport.LoaderStatus;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
@@ -24,13 +27,23 @@ import de.cuioss.sheriff.token.validation.test.InMemoryJWKSFactory;
 import de.cuioss.sheriff.token.validation.test.InMemoryKeyMaterialHandler;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
+import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
+import de.cuioss.tools.logging.LogRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -101,21 +114,25 @@ class JWKSKeyLoaderExtendedTest {
     @DisplayName("JWKS Structure Validation")
     class JwksStructureValidationTests {
         @Test
-        @DisplayName("Should reject JWKS with excessive properties")
-        void shouldRejectJwksWithExcessiveProperties() {
-            StringBuilder jwksContent = new StringBuilder("{");
+        @DisplayName("Should load a complete key from a JWKS with many unknown members")
+        void shouldLoadKeyFromJwksWithUnknownMembers() {
+            StringBuilder unknownMembers = new StringBuilder();
             for (int i = 0; i < 15; i++) {
-                jwksContent.append("\"prop").append(i).append("\":\"value").append(i).append("\",");
+                unknownMembers.append("\"prop").append(i).append("\":\"value").append(i).append("\",");
             }
-            jwksContent.append("\"keys\":[{\"kty\":\"RSA\",\"kid\":\"test-key-id\"}]}");
+            String completeKey = InMemoryKeyMaterialHandler.createJwks(InMemoryKeyMaterialHandler.Algorithm.RS256,
+                    "test-key-id");
+            String jwksContent = completeKey
+                    .replaceFirst("\\{", "{" + unknownMembers)
+                    .replaceFirst("\\[\\s*\\{", "[{" + unknownMembers);
 
             JWKSKeyLoader keyLoader = JWKSKeyLoader.builder()
-                    .jwksContent(jwksContent.toString())
+                    .jwksContent(jwksContent)
                     .build();
             keyLoader.initJWKSLoader(securityEventCounter);
 
-            assertSame(LoaderStatus.ERROR, keyLoader.getLoaderStatus(), "Loader should reject JWKS with excessive properties");
-            LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, JWTValidationLogMessages.WARN.RSA_KEY_PARSE_FAILED.resolveIdentifierString());
+            assertSame(LoaderStatus.OK, keyLoader.getLoaderStatus());
+            assertTrue(keyLoader.getKeyInfo("test-key-id").isPresent());
         }
 
         @Test
@@ -130,6 +147,55 @@ class JWKSKeyLoaderExtendedTest {
 
             assertSame(LoaderStatus.ERROR, keyLoader.getLoaderStatus(), "Loader should reject JWKS with empty keys array");
             LogAsserts.assertLogMessagePresentContaining(TestLogLevel.WARN, JWTValidationLogMessages.WARN.JWKS_KEYS_ARRAY_EMPTY.resolveIdentifierString());
+        }
+
+        static Stream<Arguments> refusedKeySets() {
+            JwkKey key = usableKey("key");
+            return Stream.of(
+                    Arguments.of("51 keys", new Jwks(Collections.nCopies(51, key)),
+                            JWTValidationLogMessages.WARN.JWKS_KEYS_ARRAY_TOO_LARGE),
+                    Arguments.of("no keys array", new Jwks(null), JWTValidationLogMessages.WARN.JWKS_OBJECT_NULL),
+                    Arguments.of("an empty keys array", new Jwks(List.of()),
+                            JWTValidationLogMessages.WARN.JWKS_KEYS_ARRAY_EMPTY));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("refusedKeySets")
+        @DisplayName("Should refuse a key set given as an object like the same key set given as text")
+        void shouldApplyTheLimitsToAnObject(String kind, Jwks jwks, LogRecord expectedRecord) {
+            String text = jwks.keys() == null ? "{\"keys\":null}"
+                    : "{\"keys\":[" + String.join(",", Collections.nCopies(jwks.keys().size(), "{\"kty\":\"RSA\"}")) + "]}";
+            var objectCounter = new SecurityEventCounter();
+            JWKSKeyLoader objectLoader = JWKSKeyLoader.builder().jwksContent(jwks).build();
+            JWKSKeyLoader textLoader = JWKSKeyLoader.builder().jwksContent(text).build();
+
+            objectLoader.initJWKSLoader(objectCounter);
+            textLoader.initJWKSLoader(securityEventCounter);
+
+            assertAll(kind,
+                    () -> assertSame(LoaderStatus.ERROR, objectLoader.getLoaderStatus()),
+                    () -> assertSame(LoaderStatus.ERROR, textLoader.getLoaderStatus()),
+                    () -> assertEquals(1, objectCounter.getCount(EventType.JWKS_JSON_PARSE_FAILED)),
+                    () -> assertEquals(1, securityEventCounter.getCount(EventType.JWKS_JSON_PARSE_FAILED)),
+                    () -> assertEquals(2, TestLoggerFactory.getTestHandler().resolveLogMessagesContaining(
+                            TestLogLevel.WARN, expectedRecord.resolveIdentifierString()).size()));
+        }
+
+        @Test
+        @DisplayName("Should skip a null element of a key set given as an object")
+        void shouldSkipNullElementOfAnObject() {
+            JWKSKeyLoader keyLoader = JWKSKeyLoader.builder()
+                    .jwksContent(new Jwks(Arrays.asList(null, usableKey("beside-null")))).build();
+
+            keyLoader.initJWKSLoader(securityEventCounter);
+
+            assertSame(LoaderStatus.OK, keyLoader.getLoaderStatus());
+            assertEquals(Set.of("beside-null"), keyLoader.getKeyIds());
+        }
+
+        private static JwkKey usableKey(String kid) {
+            return new JwkKey("EC", kid, "ES256", null, null, "P-256",
+                    "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4", "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM");
         }
 
         @Test

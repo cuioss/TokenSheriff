@@ -234,8 +234,8 @@ _See Requirements xref:requirements.adoc#VALIDATION-8.1[VALIDATION-8.1: Token Si
 
 |D5
 |Cache poisoning
-|JWKS from trusted HTTPS endpoints only; key rotation grace period with bounded retired key sets (default 3)
-|link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoaderGracePeriodTest.java[HttpJwksLoaderGracePeriodTest]
+|JWKS from trusted HTTPS endpoints only; key rotation grace period with bounded retired key sets (default 3). A cached access token is accepted only while the key that signed it is active or within that grace period, so a key withdrawn by the issuer ends its cached tokens too, once the loader has installed a key set without it
+|link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/http/HttpJwksLoaderGracePeriodTest.java[HttpJwksLoaderGracePeriodTest], link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/jwks/http/CachedTokenSigningKeyTest.java[CachedTokenSigningKeyTest]
 
 |D6
 |CPU exhaustion (crypto operations)
@@ -331,12 +331,12 @@ _See Requirement xref:requirements.adoc#VALIDATION-8.7[VALIDATION-8.7: DPoP Send
 
 |DP1
 |DPoP proof replay
-|JTI-based replay protection in link:../../token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopReplayProtection.java[DpopReplayProtection]. The cache size is a soft cap (default soft cap 10,000 entries, TTL 360s): a jti still inside its TTL window is never evicted, so the cache can exceed the cap by at most the jtis arriving within one TTL window (bounded by arrival rate x TTL); those entries are reclaimed once their window closes
+|JTI-based replay protection in link:../../token-sheriff-validation/src/main/java/de/cuioss/sheriff/token/validation/dpop/DpopReplayProtection.java[DpopReplayProtection]. The cache size is a soft cap (default soft cap 10,000 entries, configured TTL 360s): a jti still inside its TTL window is never evicted, so the cache can exceed the cap by at most the jtis arriving within one TTL window (bounded by arrival rate x TTL); those entries are reclaimed once their window closes. An entry is the SHA-256 digest of the `jti`, so its size does not depend on the client. It is kept at least as long as the proof can be accepted: the maximum age of the proof plus the clock skew of its issuer. *Limit:* the store lives in the memory of one validator, so a proof still inside its maximum age can be used a second time at another node that accepts the same token and address, and at the same node after a restart. A shorter `dpop.proof-max-age-seconds` narrows both
 |link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/dpop/DpopProofValidatorTest.java[DpopProofValidatorTest], link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/dpop/DpopReplayProtectionTest.java[DpopReplayProtectionTest]
 
 |DP2
 |Token exfiltration (no sender binding)
-|DPoP proof `jkt` (JWK Thumbprint) binding validates proof key matches access token's `cnf.jkt` claim
+|DPoP proof `jkt` (JWK Thumbprint) binding validates proof key matches access token's `cnf.jkt` claim. A `cnf.jkt` that is not a string is refused and never read as a missing binding. *Limit:* no other confirmation method is enforced. A certificate-bound token (`cnf.x5t#S256`, RFC 8705) is accepted as a bearer token unless `dpop.required=true`, with the record `TokenSheriff-183`; for an issuer without DPoP the `cnf` claim is not read
 |link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/dpop/DpopPipelineIntegrationTest.java[DpopPipelineIntegrationTest]
 
 |DP3
@@ -429,7 +429,7 @@ A threat may only be marked *Test Covered* (and never 100% for a category) unles
 
 The 100%-covered cells above are backed by the wired negative-path attack tiers added in this remediation:
 
-* link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/security/WiredNegativePathAttackTest.java[WiredNegativePathAttackTest] — HMAC/RSA algorithm confusion (Spoofing/EoP), JWE decompression bomb (Denial of Service), a key substituted under the key id of the issuer (Tampering), unsupported JWE key-management algorithm, DPoP sender-binding violations (DPoP), and embedded-JWK header injection (Spoofing/EoP). Extended with the CVE-derived tier VTEST-10..16 (see xref:cve-lessons-register.adoc[CVE Lessons Register]): `alg` case-variant of "none" (Spoofing), over-depth JSON payload (Denial of Service), cross-audience token rejection (EoP), JWE header algorithm downgrade (Tampering), RSA-OAEP decryption-failure indistinguishability (Information Disclosure), `client_id`→`azp` fallback rejection (EoP), and an all-zero ES256 DPoP proof signature rejected at the ECDSA range check (Spoofing/Tampering, CVE-2022-21449 class).
+* link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/security/WiredNegativePathAttackTest.java[WiredNegativePathAttackTest] — HMAC/RSA algorithm confusion (Spoofing/EoP), compressed JWE refused by default (Denial of Service), a key substituted under the key id of the issuer (Tampering), unsupported JWE key-management algorithm, DPoP sender-binding violations (DPoP), and embedded-JWK header injection (Spoofing/EoP). Extended with the CVE-derived tier VTEST-10..16 (see xref:cve-lessons-register.adoc[CVE Lessons Register]): `alg` case-variant of "none" (Spoofing), over-depth JSON payload (Denial of Service), cross-audience token rejection (EoP), JWE header algorithm downgrade (Tampering), RSA-OAEP decryption-failure indistinguishability (Information Disclosure), `client_id`→`azp` fallback rejection (EoP), and an all-zero ES256 DPoP proof signature rejected at the ECDSA range check (Spoofing/Tampering, CVE-2022-21449 class).
 * link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/security/CrossIssuerKeyIsolationTest.java[CrossIssuerKeyIsolationTest] — cross-issuer key substitution (Spoofing): two issuers with a key and a key id each; a token that names one issuer and is signed with the key of the other is refused as an access token, an ID token, a logout token and on the signature-only entry.
 * link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/security/PsychicSignatureAttackTest.java[PsychicSignatureAttackTest] — zero-value ECDSA psychic-signature bypass (Tampering).
 * link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/TokenValidatorVerifySignatureAttackTest.java[TokenValidatorVerifySignatureAttackTest] and link:../../token-sheriff-validation/src/test/java/de/cuioss/sheriff/token/validation/logout/LogoutTokenValidatorTest.java[LogoutTokenValidatorTest] — crafted tokens driven through a real `TokenValidator` into the signature-only entry and the logout-token validator (Public Seams and Back-Channel Logout).

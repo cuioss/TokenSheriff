@@ -199,7 +199,7 @@ class TokenSignatureValidatorAlgorithmTest {
     void shouldReturnHeaderAlgorithmAsVerifiedAlgorithm(InMemoryKeyMaterialHandler.Algorithm algorithm) {
         DecodedJwt decodedJwt = jwtParser.decode(createToken(algorithm));
 
-        assertEquals(algorithm.name(), validator.validateSignature(decodedJwt),
+        assertEquals(algorithm.name(), validator.validateSignature(decodedJwt).algorithm(),
                 "an alg that fixes the algorithm is returned as it is");
     }
 
@@ -221,7 +221,7 @@ class TokenSignatureValidatorAlgorithmTest {
         DecodedJwt decodedJwt = jwtParser.decode(token);
         assertEquals(Optional.of("EdDSA"), decodedJwt.getAlg(), "the header does not name the curve");
 
-        assertEquals(curve, edwardsValidator.validateSignature(decodedJwt),
+        assertEquals(curve, edwardsValidator.validateSignature(decodedJwt).algorithm(),
                 "RFC 9864 names the two algorithms of EdDSA by their curve");
     }
 }

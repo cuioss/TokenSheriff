@@ -416,9 +416,26 @@ class JweDecryptionConfigResolverTest {
         assertTrue(result.resolveKey("second").isPresent());
     }
 
+    @Test
+    @DisplayName("Should fail for a key that is too weak and name the key and the minimum")
+    void shouldFailForWeakKey() throws Exception {
+        Path weak = createRsaPemFile("weak.pem", 1024);
+        var resolver = new JweDecryptionConfigResolver(new TestConfig(Map.of(
+                JwtPropertyKeys.JWE.MULTI_KEY_PREFIX + "weak-key.path", weak.toString())));
+
+        var exception = assertThrows(IllegalStateException.class, resolver::resolveJweDecryptionConfig);
+
+        assertTrue(exception.getMessage().contains("'weak-key'"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("2048"), exception.getMessage());
+    }
+
     private Path createRsaPemFile(String filename) throws Exception {
+        return createRsaPemFile(filename, 2048);
+    }
+
+    private Path createRsaPemFile(String filename, int bits) throws Exception {
         KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
-        gen.initialize(2048);
+        gen.initialize(bits);
         KeyPair keyPair = gen.generateKeyPair();
 
         Path pemFile = tempDir.resolve(filename);

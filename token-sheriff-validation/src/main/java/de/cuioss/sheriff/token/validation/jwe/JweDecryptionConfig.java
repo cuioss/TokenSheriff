@@ -15,13 +15,17 @@
  */
 package de.cuioss.sheriff.token.validation.jwe;
 
-import lombok.EqualsAndHashCode;
+import de.cuioss.sheriff.token.validation.jwks.key.JwkKeyHandler;
 import lombok.Getter;
 import lombok.ToString;
 import org.jspecify.annotations.Nullable;
 
 import java.security.PrivateKey;
-import java.util.*;
+import java.security.interfaces.ECKey;
+import java.security.interfaces.RSAKey;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * Configuration for JWE (JSON Web Encryption) token decryption per RFC 7516.
@@ -34,14 +38,18 @@ import java.util.*;
  * level (not per-issuer) because the private key belongs to this Resource Server,
  * regardless of which Authorization Server encrypted the token.
  * <p>
- * This class is immutable after construction and thread-safe.
+ * A key that is too weak is refused when the configuration is built: an RSA key below 2048 bits, and an EC
+ * key on another curve than P-256, P-384 or P-521. A key that does not expose its size, as a key of a
+ * hardware token does, cannot be judged and is accepted.
+ * <p>
+ * This class is immutable after construction and thread-safe. It has no value-based {@code equals}: two
+ * configurations with the same key ids can hold different keys.
  *
  * @since 1.0
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc7516">RFC 7516 - JSON Web Encryption</a>
  */
 @Getter
 @ToString
-@EqualsAndHashCode(of = "decryptionKeyIds")
 public class JweDecryptionConfig {
 
     /**
@@ -67,22 +75,16 @@ public class JweDecryptionConfig {
     private final int maxEncryptedTokenSize;
     private final boolean compressionEnabled;
 
-    /**
-     * Set of key IDs used for equals/hashCode (avoids comparing key material).
-     */
-    private final Set<String> decryptionKeyIds;
-
     private JweDecryptionConfig(Map<String, PrivateKey> decryptionKeys,
             @Nullable PrivateKey defaultDecryptionKey,
             JweAlgorithmPreferences algorithmPreferences,
             int maxEncryptedTokenSize,
             boolean compressionEnabled) {
-        this.decryptionKeys = Collections.unmodifiableMap(decryptionKeys);
+        this.decryptionKeys = Map.copyOf(decryptionKeys);
         this.defaultDecryptionKey = defaultDecryptionKey;
         this.algorithmPreferences = algorithmPreferences;
         this.maxEncryptedTokenSize = maxEncryptedTokenSize;
         this.compressionEnabled = compressionEnabled;
-        this.decryptionKeyIds = this.decryptionKeys.keySet();
     }
 
     /**
@@ -179,7 +181,9 @@ public class JweDecryptionConfig {
          * Builds the JweDecryptionConfig.
          *
          * @return a new JweDecryptionConfig instance
-         * @throws IllegalArgumentException if no decryption keys are configured, or
+         * @throws IllegalArgumentException if no decryption keys are configured, a key id or its key is
+         *                                  {@code null}, an RSA key has less than 2048 bits, an EC key is not on
+         *                                  P-256, P-384 or P-521, or
          *                                  {@code maxEncryptedTokenSize} is not positive or exceeds
          *                                  {@value JweDecryptionConfig#DEFAULT_MAX_ENCRYPTED_TOKEN_SIZE}
          */
@@ -194,8 +198,31 @@ public class JweDecryptionConfig {
                 throw new IllegalArgumentException("maxEncryptedTokenSize must not exceed %d bytes, got: %d"
                         .formatted(DEFAULT_MAX_ENCRYPTED_TOKEN_SIZE, maxEncryptedTokenSize));
             }
+            decryptionKeys.forEach(JweDecryptionConfigBuilder::requireUsableKey);
+            if (defaultDecryptionKey != null) {
+                requireStrongKey("the default decryption key", defaultDecryptionKey);
+            }
             return new JweDecryptionConfig(decryptionKeys, defaultDecryptionKey, algorithmPreferences,
                     maxEncryptedTokenSize, compressionEnabled);
+        }
+
+        private static void requireUsableKey(@Nullable String kid, @Nullable PrivateKey key) {
+            if (kid == null || key == null) {
+                throw new IllegalArgumentException("A decryption key needs a key id and a key, got key id: " + kid);
+            }
+            requireStrongKey("the decryption key '" + kid + "'", key);
+        }
+
+        private static void requireStrongKey(String name, PrivateKey key) {
+            if (key instanceof RSAKey rsaKey
+                    && rsaKey.getModulus().bitLength() < JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS) {
+                throw new IllegalArgumentException("%s has %d bits; minimum accepted for RSA is %d bits".formatted(
+                        name, rsaKey.getModulus().bitLength(), JwkKeyHandler.MIN_RSA_KEY_SIZE_BITS));
+            }
+            if (key instanceof ECKey ecKey && !JwkKeyHandler.isSupportedCurve(ecKey.getParams())) {
+                throw new IllegalArgumentException(
+                        "%s is on a curve that is not supported; an EC key must be on P-256, P-384 or P-521".formatted(name));
+            }
         }
     }
 }

@@ -21,13 +21,17 @@ import de.cuioss.sheriff.token.validation.domain.claim.ClaimValue;
 import de.cuioss.sheriff.token.validation.domain.context.ValidationContext;
 import de.cuioss.sheriff.token.validation.domain.token.AccessTokenContent;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.metrics.TokenValidatorMonitor;
 import de.cuioss.sheriff.token.validation.metrics.TokenValidatorMonitorConfig;
+import de.cuioss.sheriff.token.validation.test.InMemoryKeyMaterialHandler;
 import de.cuioss.sheriff.token.validation.test.TestTokenHolder;
 import de.cuioss.sheriff.token.validation.test.generator.TestTokenGenerators;
+import de.cuioss.test.generator.Generators;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.OffsetDateTime;
@@ -36,11 +40,16 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnableTestLogger
 class AccessTokenCacheTest {
+
+    private static final KeyInfo SIGNING_KEY = new KeyInfo(InMemoryKeyMaterialHandler.getDefaultPublicKey(), "RS256",
+            InMemoryKeyMaterialHandler.DEFAULT_KEY_ID);
+    private static final Predicate<CachedToken> KEY_ACTIVE = entry -> SIGNING_KEY.equals(entry.getSigningKey());
 
     private AccessTokenCache cache;
     private SecurityEventCounter securityEventCounter;
@@ -76,11 +85,11 @@ class AccessTokenCacheTest {
                 OffsetDateTime.now().plusHours(1));
 
         // When
-        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         assertTrue(cached.isEmpty());
 
         validationCount.incrementAndGet();
-        cache.put(token, expectedContent, defaultIssuerPolicy(), performanceMonitor);
+        cache.put(token, expectedContent, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
         //noinspection UnnecessaryLocalVariable - Variable needed to avoid second cache access in assertions
         AccessTokenContent result = expectedContent;
 
@@ -102,19 +111,19 @@ class AccessTokenCacheTest {
                 OffsetDateTime.now().plusHours(1));
 
         // First access - cache miss
-        Optional<AccessTokenContent> cached1 = cache.get(token, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached1 = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         if (cached1.isEmpty()) {
             validationCount.incrementAndGet();
-            cache.put(token, expectedContent, defaultIssuerPolicy(), performanceMonitor);
+            cache.put(token, expectedContent, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
         }
 
         // When - second access should be cache hit
-        Optional<AccessTokenContent> cached2 = cache.get(token, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached2 = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         AccessTokenContent result;
         if (cached2.isEmpty()) {
             validationCount.incrementAndGet();
             result = expectedContent;
-            cache.put(token, result, defaultIssuerPolicy(), performanceMonitor);
+            cache.put(token, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
         } else {
             result = cached2.get();
         }
@@ -145,12 +154,12 @@ class AccessTokenCacheTest {
                 testToken
         );
 
-        Optional<AccessTokenContent> cached1 = cache.get(testToken, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached1 = cache.get(testToken, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         AccessTokenContent result1;
         if (cached1.isEmpty()) {
             validationCount.incrementAndGet();
             result1 = expiredContent;
-            cache.put(testToken, result1, defaultIssuerPolicy(), performanceMonitor);
+            cache.put(testToken, result1, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
         } else {
             result1 = cached1.get();
         }
@@ -165,7 +174,7 @@ class AccessTokenCacheTest {
         OffsetDateTime checkTime = tokenExpiry.plusSeconds(1);
         TokenValidationException exception =
                 assertThrows(TokenValidationException.class, () ->
-                        cache.get(testToken, performanceMonitor, checkTime));
+                        cache.get(testToken, performanceMonitor, checkTime, KEY_ACTIVE));
 
         // Then
         assertEquals(SecurityEventCounter.EventType.TOKEN_EXPIRED, exception.getEventType());
@@ -190,13 +199,13 @@ class AccessTokenCacheTest {
             for (int i = 0; i < threadCount; i++) {
                 executor.submit(() -> {
                     try {
-                        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+                        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
                         AccessTokenContent result;
                         if (cached.isEmpty()) {
                             validationCount.incrementAndGet();
                             // Simple atomic operation, no complex simulation
                             result = content;
-                            cache.put(token, result, defaultIssuerPolicy(), performanceMonitor);
+                            cache.put(token, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
                         } else {
                             result = cached.get();
                         }
@@ -222,7 +231,7 @@ class AccessTokenCacheTest {
         assertEquals(1, cache.size());
 
         // Verify subsequent access is a cache hit
-        Optional<AccessTokenContent> cachedResult = cache.get(token, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cachedResult = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         assertTrue(cachedResult.isPresent(), "Token should be in cache");
         assertNotNull(cachedResult.get());
         assertEquals(content, cachedResult.get());
@@ -256,7 +265,7 @@ class AccessTokenCacheTest {
                         // on the test thread is the signal.
                         assertDoesNotThrow(() -> startLatch.await(), "Thread was interrupted");
 
-                        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+                        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
                         AccessTokenContent result;
                         if (cached.isEmpty()) {
                             validationCount.incrementAndGet();
@@ -267,7 +276,7 @@ class AccessTokenCacheTest {
                             // failing unrelated threads.
                             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
                             result = content;
-                            cache.put(token, result, defaultIssuerPolicy(), performanceMonitor);
+                            cache.put(token, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
                         } else {
                             result = cached.get();
                         }
@@ -330,12 +339,12 @@ class AccessTokenCacheTest {
                             // the exact successCount assertion on the test thread is the signal.
                             assertDoesNotThrow(() -> startLatch.await(), "Thread was interrupted");
 
-                            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+                            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
                             AccessTokenContent result;
                             if (cached.isEmpty()) {
                                 totalValidationCount.incrementAndGet();
                                 result = content;
-                                cache.put(token, result, defaultIssuerPolicy(), performanceMonitor);
+                                cache.put(token, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
                             } else {
                                 result = cached.get();
                             }
@@ -405,11 +414,11 @@ class AccessTokenCacheTest {
             String token = "token-" + i;
             AccessTokenContent content = createAccessToken("https://example.com",
                     OffsetDateTime.now().plusHours(1));
-            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
             AccessTokenContent result;
             if (cached.isEmpty()) {
                 result = content;
-                cache.put(token, result, defaultIssuerPolicy(), performanceMonitor);
+                cache.put(token, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
             } else {
                 result = cached.get();
             }
@@ -427,9 +436,9 @@ class AccessTokenCacheTest {
             String token = "token-" + i;
             AccessTokenContent content = createAccessToken("https://example.com",
                     OffsetDateTime.now().plusHours(1));
-            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
             if (cached.isEmpty()) {
-                cache.put(token, content, defaultIssuerPolicy(), performanceMonitor);
+                cache.put(token, content, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
             }
         }
         assertEquals(10, cache.size());
@@ -438,11 +447,11 @@ class AccessTokenCacheTest {
         String overflowToken = "token-10";
         AccessTokenContent overflowContent = createAccessToken("https://example.com",
                 OffsetDateTime.now().plusHours(1));
-        Optional<AccessTokenContent> cached = cache.get(overflowToken, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached = cache.get(overflowToken, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         AccessTokenContent result;
         if (cached.isEmpty()) {
             result = overflowContent;
-            cache.put(overflowToken, result, defaultIssuerPolicy(), performanceMonitor);
+            cache.put(overflowToken, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
         } else {
             result = cached.get();
         }
@@ -485,11 +494,11 @@ class AccessTokenCacheTest {
                             String token = "thread-" + threadId + "-token-" + j;
                             AccessTokenContent content = createAccessToken("https://example.com",
                                     OffsetDateTime.now().plusHours(1));
-                            Optional<AccessTokenContent> cached = cache.get(token, threadMonitor, OffsetDateTime.now());
+                            Optional<AccessTokenContent> cached = cache.get(token, threadMonitor, OffsetDateTime.now(), KEY_ACTIVE);
                             AccessTokenContent result;
                             if (cached.isEmpty()) {
                                 result = content;
-                                cache.put(token, result, defaultIssuerPolicy(), threadMonitor);
+                                cache.put(token, result, SIGNING_KEY, defaultIssuerPolicy(), threadMonitor);
                             } else {
                                 result = cached.get();
                             }
@@ -534,19 +543,19 @@ class AccessTokenCacheTest {
             String token = "token-" + i;
             AccessTokenContent content = createAccessToken("https://example.com",
                     OffsetDateTime.now().plusHours(1));
-            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
             if (cached.isEmpty()) {
-                cache.put(token, content, defaultIssuerPolicy(), performanceMonitor);
+                cache.put(token, content, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
             }
         }
 
         assertEquals(100, cache.size());
 
         // When - add one more token to trigger batch eviction
-        Optional<AccessTokenContent> cached = cache.get("overflow-token", performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached = cache.get("overflow-token", performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         if (cached.isEmpty()) {
             AccessTokenContent content = createAccessToken("https://example.com", OffsetDateTime.now().plusHours(1));
-            cache.put("overflow-token", content, defaultIssuerPolicy(), performanceMonitor);
+            cache.put("overflow-token", content, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
         }
 
         // Then - should have evicted ~10% of entries
@@ -566,14 +575,14 @@ class AccessTokenCacheTest {
         tokenHolder.getClaims().remove(ClaimName.EXPIRATION.getName());
         AccessTokenContent contentWithoutExp = tokenHolder.asAccessTokenContent();
 
-        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         assertTrue(cached.isEmpty(), "Cache should be empty initially");
 
         // When/Then - cache.put reads getExpirationDateTime() on the request path, so the refusal is
         // the declared TokenValidationException rather than an unchecked exception
         ValidationContext issuerPolicy = defaultIssuerPolicy();
         TokenValidationException exception = assertThrows(TokenValidationException.class, () ->
-                cache.put(token, contentWithoutExp, issuerPolicy, performanceMonitor)
+                cache.put(token, contentWithoutExp, SIGNING_KEY, issuerPolicy, performanceMonitor)
         );
 
         assertEquals(SecurityEventCounter.EventType.MISSING_CLAIM, exception.getEventType());
@@ -597,13 +606,13 @@ class AccessTokenCacheTest {
             AccessTokenContent content = createAccessToken("https://example.com",
                     OffsetDateTime.now().plusHours(1));
 
-            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now());
+            Optional<AccessTokenContent> cached = cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
             AccessTokenContent result;
             if (cached.isEmpty()) {
                 validationCount.incrementAndGet();
                 result = content;
                 // When cache is disabled, put should be a no-op
-                cache.put(token, result, defaultIssuerPolicy(), performanceMonitor);
+                cache.put(token, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
             } else {
                 result = cached.get();
             }
@@ -644,9 +653,9 @@ class AccessTokenCacheTest {
                     expirationTime,
                     rawToken
             );
-            Optional<AccessTokenContent> cached = cache.get(rawToken, performanceMonitor, OffsetDateTime.now());
+            Optional<AccessTokenContent> cached = cache.get(rawToken, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
             if (cached.isEmpty()) {
-                cache.put(rawToken, content, defaultIssuerPolicy(), performanceMonitor);
+                cache.put(rawToken, content, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
             }
         }
 
@@ -661,11 +670,11 @@ class AccessTokenCacheTest {
         String newToken = "new-token-after-eviction";
         AccessTokenContent newContent = createAccessToken("https://example.com",
                 OffsetDateTime.now().plusHours(1));
-        Optional<AccessTokenContent> cached = cache.get(newToken, performanceMonitor, OffsetDateTime.now());
+        Optional<AccessTokenContent> cached = cache.get(newToken, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE);
         AccessTokenContent result;
         if (cached.isEmpty()) {
             result = newContent;
-            cache.put(newToken, result, defaultIssuerPolicy(), performanceMonitor);
+            cache.put(newToken, result, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
         } else {
             result = cached.get();
         }
@@ -741,6 +750,27 @@ class AccessTokenCacheTest {
     }
 
     @Test
+    void sizeLimitNeverEvictsTheTokenJustStored() {
+        AccessTokenCacheConfig config = AccessTokenCacheConfig.builder()
+                .maxSize(2)
+                .evictionIntervalSeconds(300L)
+                .build();
+        AccessTokenCache small = new AccessTokenCache(config, securityEventCounter);
+        AccessTokenContent content = createAccessToken("https://example.com", OffsetDateTime.now().plusHours(1));
+
+        // The order of the map is that of the digests, so one of many tokens comes first in it
+        for (int i = 0; i < 50; i++) {
+            String token = "token-" + i;
+            small.put(token, content, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
+
+            assertTrue(small.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE).isPresent(),
+                    "the token just stored must stay: " + token);
+            assertTrue(small.size() <= 2, "the limit must hold");
+        }
+        small.shutdown();
+    }
+
+    @Test
     void shutdownStopsInternallyCreatedExecutor() {
         AccessTokenCacheConfig config = AccessTokenCacheConfig.builder()
                 .maxSize(10)
@@ -748,9 +778,12 @@ class AccessTokenCacheTest {
                 .build();
         AccessTokenCache internallyOwned = new AccessTokenCache(config, securityEventCounter);
 
-        // No handle on the internal executor; shutdown must simply not throw and be idempotent
-        assertDoesNotThrow(internallyOwned::shutdown);
-        assertDoesNotThrow(internallyOwned::shutdown);
+        assertFalse(internallyOwned.evictionExecutor().isShutdown());
+
+        internallyOwned.shutdown();
+
+        assertTrue(internallyOwned.evictionExecutor().isShutdown(), "shutdown() must stop the executor it created");
+        assertDoesNotThrow(internallyOwned::shutdown, "a second shutdown must do nothing");
     }
 
     @Test
@@ -759,13 +792,13 @@ class AccessTokenCacheTest {
         String token = "too-old-token";
         OffsetDateTime issuedAt = OffsetDateTime.now().minusMinutes(1);
         OffsetDateTime expiration = issuedAt.plusHours(1);
-        cache.put(token, createAccessToken(issuedAt, expiration), issuerPolicy(0, 300), performanceMonitor);
+        cache.put(token, createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(0, 300), performanceMonitor);
         assertEquals(1, cache.size());
 
         // When - now is past iat + maxTokenAge + skew, but still before exp
         OffsetDateTime now = issuedAt.plusSeconds(301);
         TokenValidationException exception = assertThrows(TokenValidationException.class,
-                () -> cache.get(token, performanceMonitor, now));
+                () -> cache.get(token, performanceMonitor, now, KEY_ACTIVE));
 
         // Then - rejected exactly like the uncached pipeline would, and the entry is gone
         assertEquals(SecurityEventCounter.EventType.TOKEN_AGE_EXCEEDED, exception.getEventType());
@@ -782,8 +815,8 @@ class AccessTokenCacheTest {
         String lenientToken = "lenient-issuer-token";
         OffsetDateTime issuedAt = OffsetDateTime.now().minusMinutes(5);
         OffsetDateTime expiration = issuedAt.plusMinutes(10);
-        cache.put(strictToken, createAccessToken(issuedAt, expiration), issuerPolicy(0, null), performanceMonitor);
-        cache.put(lenientToken, createAccessToken(issuedAt, expiration), issuerPolicy(60, null), performanceMonitor);
+        cache.put(strictToken, createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(0, null), performanceMonitor);
+        cache.put(lenientToken, createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(60, null), performanceMonitor);
         assertEquals(2, cache.size());
 
         // When - now lies between exp + 0 s and exp + 60 s
@@ -791,12 +824,12 @@ class AccessTokenCacheTest {
 
         // Then - the strict entry is rejected as expired ...
         TokenValidationException exception = assertThrows(TokenValidationException.class,
-                () -> cache.get(strictToken, performanceMonitor, now));
+                () -> cache.get(strictToken, performanceMonitor, now, KEY_ACTIVE));
         assertEquals(SecurityEventCounter.EventType.TOKEN_EXPIRED, exception.getEventType());
         assertEquals(1, securityEventCounter.getCount(SecurityEventCounter.EventType.TOKEN_EXPIRED));
 
         // ... while the lenient entry is still a cache hit under its own issuer's skew
-        Optional<AccessTokenContent> lenientHit = cache.get(lenientToken, performanceMonitor, now);
+        Optional<AccessTokenContent> lenientHit = cache.get(lenientToken, performanceMonitor, now, KEY_ACTIVE);
         assertTrue(lenientHit.isPresent(), "The lenient issuer's token must still be served");
         assertEquals(1, securityEventCounter.getCount(SecurityEventCounter.EventType.ACCESS_TOKEN_CACHE_HIT));
         assertEquals(1, cache.size(), "Only the strict entry must be removed");
@@ -809,17 +842,17 @@ class AccessTokenCacheTest {
         String token = "skewed-max-age-token";
         OffsetDateTime issuedAt = OffsetDateTime.now().minusHours(1).withNano(0);
         OffsetDateTime expiration = issuedAt.plusHours(2);
-        cache.put(token, createAccessToken(issuedAt, expiration), issuerPolicy(30, 300), performanceMonitor);
+        cache.put(token, createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(30, 300), performanceMonitor);
 
         // When/Then - at exactly iat + maxTokenAge + skew the token is still served ...
-        Optional<AccessTokenContent> lastHit = cache.get(token, performanceMonitor, issuedAt.plusSeconds(330));
+        Optional<AccessTokenContent> lastHit = cache.get(token, performanceMonitor, issuedAt.plusSeconds(330), KEY_ACTIVE);
         assertTrue(lastHit.isPresent(), "At iat + maxTokenAge + skew the token is not yet too old");
         assertEquals(1, securityEventCounter.getCount(SecurityEventCounter.EventType.ACCESS_TOKEN_CACHE_HIT));
 
         // ... and one second later it is rejected as too old, not as expired
         OffsetDateTime pastLimit = issuedAt.plusSeconds(331);
         TokenValidationException exception = assertThrows(TokenValidationException.class,
-                () -> cache.get(token, performanceMonitor, pastLimit));
+                () -> cache.get(token, performanceMonitor, pastLimit, KEY_ACTIVE));
         assertEquals(SecurityEventCounter.EventType.TOKEN_AGE_EXCEEDED, exception.getEventType());
         assertEquals(0, cache.size(), "A too-old entry must be removed from the cache");
         assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.TOKEN_EXPIRED));
@@ -831,16 +864,16 @@ class AccessTokenCacheTest {
         String token = "skewed-expiry-token";
         OffsetDateTime issuedAt = OffsetDateTime.now().minusMinutes(1).withNano(0);
         OffsetDateTime expiration = issuedAt.plusSeconds(120);
-        cache.put(token, createAccessToken(issuedAt, expiration), issuerPolicy(30, 300), performanceMonitor);
+        cache.put(token, createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(30, 300), performanceMonitor);
 
         // When/Then - one second before exp + skew the token is still served ...
-        Optional<AccessTokenContent> lastHit = cache.get(token, performanceMonitor, expiration.plusSeconds(29));
+        Optional<AccessTokenContent> lastHit = cache.get(token, performanceMonitor, expiration.plusSeconds(29), KEY_ACTIVE);
         assertTrue(lastHit.isPresent(), "Before exp + skew the token is not yet expired");
 
         // ... and at exp + skew (inclusive boundary) it is rejected as expired, not as too old
         OffsetDateTime atLimit = expiration.plusSeconds(30);
         TokenValidationException exception = assertThrows(TokenValidationException.class,
-                () -> cache.get(token, performanceMonitor, atLimit));
+                () -> cache.get(token, performanceMonitor, atLimit, KEY_ACTIVE));
         assertEquals(SecurityEventCounter.EventType.TOKEN_EXPIRED, exception.getEventType());
         assertEquals(0, cache.size(), "An expired entry must be removed from the cache");
         assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.TOKEN_AGE_EXCEEDED));
@@ -852,10 +885,10 @@ class AccessTokenCacheTest {
         String token = "old-token-age-check-disabled";
         OffsetDateTime issuedAt = OffsetDateTime.now().minusDays(1);
         OffsetDateTime expiration = OffsetDateTime.now().plusHours(1);
-        cache.put(token, createAccessToken(issuedAt, expiration), issuerPolicy(0, null), performanceMonitor);
+        cache.put(token, createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(0, null), performanceMonitor);
 
         // When/Then - the old token is still served before its expiry
-        Optional<AccessTokenContent> hit = cache.get(token, performanceMonitor, expiration.minusSeconds(1));
+        Optional<AccessTokenContent> hit = cache.get(token, performanceMonitor, expiration.minusSeconds(1), KEY_ACTIVE);
         assertTrue(hit.isPresent(), "Without a maximum token age the token must be served until expiry");
         assertEquals(1, securityEventCounter.getCount(SecurityEventCounter.EventType.ACCESS_TOKEN_CACHE_HIT));
         assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.TOKEN_AGE_EXCEEDED));
@@ -863,7 +896,7 @@ class AccessTokenCacheTest {
         // ... and rejected as expired once past its expiry
         OffsetDateTime afterExpiry = expiration.plusSeconds(1);
         TokenValidationException exception = assertThrows(TokenValidationException.class,
-                () -> cache.get(token, performanceMonitor, afterExpiry));
+                () -> cache.get(token, performanceMonitor, afterExpiry, KEY_ACTIVE));
         assertEquals(SecurityEventCounter.EventType.TOKEN_EXPIRED, exception.getEventType());
     }
 
@@ -886,9 +919,9 @@ class AccessTokenCacheTest {
             // A not-yet-expired token that exceeds its issuer's 60 s maximum token age ...
             OffsetDateTime issuedAt = OffsetDateTime.now().minusHours(1);
             OffsetDateTime expiration = OffsetDateTime.now().plusHours(1);
-            cache.put("too-old-token", createAccessToken(issuedAt, expiration), issuerPolicy(0, 60), performanceMonitor);
+            cache.put("too-old-token", createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(0, 60), performanceMonitor);
             // ... and an equally old token whose issuer has token age validation disabled
-            cache.put("age-unchecked-token", createAccessToken(issuedAt, expiration), issuerPolicy(0, null), performanceMonitor);
+            cache.put("age-unchecked-token", createAccessToken(issuedAt, expiration), SIGNING_KEY, issuerPolicy(0, null), performanceMonitor);
             assertEquals(2, cache.size());
 
             // When - one eviction tick runs
@@ -896,7 +929,7 @@ class AccessTokenCacheTest {
 
             // Then - only the too-old entry is evicted
             assertEquals(1, cache.size(), "The too-old token must be evicted, the age-unchecked one kept");
-            assertTrue(cache.get("age-unchecked-token", performanceMonitor, OffsetDateTime.now()).isPresent());
+            assertTrue(cache.get("age-unchecked-token", performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE).isPresent());
         } finally {
             scheduler.shutdownNow();
         }
@@ -909,12 +942,12 @@ class AccessTokenCacheTest {
         AccessTokenContent iatLess = createAccessTokenWithoutIat(OffsetDateTime.now().plusHours(1));
 
         // When - the token is offered to the cache
-        assertDoesNotThrow(() -> cache.put(token, iatLess, issuerPolicy(0, 300), performanceMonitor));
+        assertDoesNotThrow(() -> cache.put(token, iatLess, SIGNING_KEY, issuerPolicy(0, 300), performanceMonitor));
 
         // Then - it is not cached, so a lookup cannot throw MISSING_CLAIM and the token stays on the
         // full validation path
         assertEquals(0, cache.size(), "An iat-less token must not be cached under a maximum token age");
-        assertTrue(cache.get(token, performanceMonitor, OffsetDateTime.now()).isEmpty());
+        assertTrue(cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE).isEmpty());
         assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.ACCESS_TOKEN_CACHE_HIT));
     }
 
@@ -933,10 +966,10 @@ class AccessTokenCacheTest {
                     .scheduledExecutorService(scheduler)
                     .build();
             cache = new AccessTokenCache(config, securityEventCounter);
-            cache.put("iat-less-token", createAccessTokenWithoutIat(OffsetDateTime.now().plusHours(1)),
+            cache.put("iat-less-token", createAccessTokenWithoutIat(OffsetDateTime.now().plusHours(1)), SIGNING_KEY,
                     issuerPolicy(0, 60), performanceMonitor);
             OffsetDateTime issuedAt = OffsetDateTime.now().minusHours(1);
-            cache.put("too-old-token", createAccessToken(issuedAt, OffsetDateTime.now().plusHours(1)),
+            cache.put("too-old-token", createAccessToken(issuedAt, OffsetDateTime.now().plusHours(1)), SIGNING_KEY,
                     issuerPolicy(0, 60), performanceMonitor);
             assertEquals(1, cache.size(), "Only the token carrying iat is cached");
 
@@ -955,11 +988,11 @@ class AccessTokenCacheTest {
         AccessTokenContent iatLess = createAccessTokenWithoutIat(OffsetDateTime.now().plusHours(1));
 
         // When
-        cache.put(token, iatLess, defaultIssuerPolicy(), performanceMonitor);
+        cache.put(token, iatLess, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
 
         // Then - behaviour is unchanged: the token is cached and served
         assertEquals(1, cache.size());
-        assertEquals(Optional.of(iatLess), cache.get(token, performanceMonitor, OffsetDateTime.now()));
+        assertEquals(Optional.of(iatLess), cache.get(token, performanceMonitor, OffsetDateTime.now(), KEY_ACTIVE));
     }
 
     private static AccessTokenContent createAccessTokenWithoutIat(OffsetDateTime expiration) {
@@ -975,6 +1008,21 @@ class AccessTokenCacheTest {
      * The per-issuer time policy used by tests that do not exercise it: no clock skew,
      * token age validation disabled.
      */
+    @Test
+    @DisplayName("Should miss and drop an entry whose signing key is not accepted")
+    void shouldDropEntryWhoseKeyIsNotAccepted() {
+        String token = Generators.nonBlankStrings().next();
+        var content = createAccessToken(OffsetDateTime.now(), OffsetDateTime.now().plusHours(1));
+        cache.put(token, content, SIGNING_KEY, defaultIssuerPolicy(), performanceMonitor);
+
+        var rejected = cache.get(token, performanceMonitor, OffsetDateTime.now(), entry -> false);
+
+        assertAll(
+                () -> assertTrue(rejected.isEmpty(), "the token has to be validated in full"),
+                () -> assertEquals(0, cache.size(), "the entry must be gone"),
+                () -> assertEquals(0, securityEventCounter.getCount(SecurityEventCounter.EventType.ACCESS_TOKEN_CACHE_HIT)));
+    }
+
     private static ValidationContext defaultIssuerPolicy() {
         return issuerPolicy(0, null);
     }

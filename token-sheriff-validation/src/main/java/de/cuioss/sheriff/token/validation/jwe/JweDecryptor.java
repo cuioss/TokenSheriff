@@ -22,6 +22,7 @@ import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.json.JwtHeader;
 import de.cuioss.sheriff.token.validation.jwks.key.JwkKeyHandler;
+import de.cuioss.sheriff.token.validation.util.StrictBase64Url;
 import de.cuioss.tools.logging.CuiLogger;
 import de.cuioss.tools.logging.LogRecord;
 import org.jspecify.annotations.Nullable;
@@ -33,7 +34,6 @@ import javax.crypto.Mac;
 import javax.crypto.spec.*;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -41,7 +41,9 @@ import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
-import java.security.spec.*;
+import java.security.spec.ECParameterSpec;
+import java.security.spec.InvalidKeySpecException;
+import java.security.spec.MGF1ParameterSpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.zip.DataFormatException;
@@ -92,6 +94,8 @@ import java.util.zip.Inflater;
  */
 public class JweDecryptor {
 
+    /** Octets of an AES-GCM authentication tag (RFC 7518 section 5.3). */
+    private static final int GCM_TAG_LENGTH = 16;
     private static final CuiLogger LOGGER = new CuiLogger(JweDecryptor.class);
     private static final int MAX_DECOMPRESSED_SIZE = 256 * 1024; // 256KB limit for compression bomb protection
     /**
@@ -192,11 +196,11 @@ public class JweDecryptor {
             // try so they share the single JWE_DECRYPTION_FAILED log/count path below.
             validateCompression(zipOptional.orElse(null), config);
 
-            // Decode JWE parts
-            byte[] encryptedKey = Base64.getUrlDecoder().decode(jweParts[1]);
-            byte[] iv = Base64.getUrlDecoder().decode(jweParts[2]);
-            byte[] ciphertext = Base64.getUrlDecoder().decode(jweParts[3]);
-            byte[] authTag = Base64.getUrlDecoder().decode(jweParts[4]);
+            // Decode JWE parts; padding would give the same token a second spelling
+            byte[] encryptedKey = StrictBase64Url.decode(jweParts[1]);
+            byte[] iv = StrictBase64Url.decode(jweParts[2]);
+            byte[] ciphertext = StrictBase64Url.decode(jweParts[3]);
+            byte[] authTag = StrictBase64Url.decode(jweParts[4]);
 
             // AAD is the ASCII bytes of the protected header (first part, before Base64URL decoding)
             byte[] aad = jweParts[0].getBytes(StandardCharsets.US_ASCII);
@@ -447,11 +451,8 @@ public class JweDecryptor {
                     "Ephemeral key curve does not match private key curve");
         }
 
-        // Independently verify the ephemeral point lies on the curve BEFORE key agreement.
-        // Matching curve parameters alone does not prove the supplied point is valid; an
-        // off-curve point enables the Invalid Curve Attack. We do not rely on the JCE provider
-        // to perform this check (L6).
-        validatePointOnCurve(ephemeralKey.getW(), privateParams);
+        // That the ephemeral point lies on its curve was verified by JwkKeyHandler.parseEcKey,
+        // independent of the JCE provider (L6); the same curve was established above.
 
         // Perform ECDH key agreement
         KeyAgreement keyAgreement = KeyAgreement.getInstance("ECDH");
@@ -471,49 +472,6 @@ public class JweDecryptor {
         }
     }
 
-    /**
-     * Independently verifies that an EC point satisfies the curve equation
-     * {@code y^2 == x^3 + a*x + b (mod p)} over the prime field of the given parameters,
-     * rejecting the point at infinity and coordinates outside {@code [0, p)}.
-     * <p>
-     * This is a provider-independent Invalid Curve Attack guard: it does not trust the JCE
-     * provider to reject an off-curve ephemeral point before ECDH key agreement.
-     *
-     * @param point  the ephemeral public point to validate
-     * @param params the EC domain parameters (curve and prime field)
-     */
-    private static void validatePointOnCurve(ECPoint point, ECParameterSpec params) {
-        if (ECPoint.POINT_INFINITY.equals(point)) {
-            throw new TokenValidationException(
-                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
-                    "Ephemeral EC point is the point at infinity");
-        }
-        EllipticCurve curve = params.getCurve();
-        if (!(curve.getField() instanceof ECFieldFp fieldFp)) {
-            throw new TokenValidationException(
-                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
-                    "Ephemeral EC point uses an unsupported (non-prime) field");
-        }
-        BigInteger p = fieldFp.getP();
-        BigInteger x = point.getAffineX();
-        BigInteger y = point.getAffineY();
-        if (x.signum() < 0 || x.compareTo(p) >= 0 || y.signum() < 0 || y.compareTo(p) >= 0) {
-            throw new TokenValidationException(
-                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
-                    "Ephemeral EC point coordinates are outside the field range [0, p)");
-        }
-        BigInteger lhs = y.multiply(y).mod(p);
-        BigInteger rhs = x.multiply(x).multiply(x)
-                .add(curve.getA().multiply(x))
-                .add(curve.getB())
-                .mod(p);
-        if (!lhs.equals(rhs)) {
-            throw new TokenValidationException(
-                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
-                    "Ephemeral EC point does not lie on the expected curve");
-        }
-    }
-
     private byte[] decryptContent(String enc, byte[] cek, byte[] iv, byte[] ciphertext,
             byte[] authTag, byte[] aad) throws GeneralSecurityException {
         return switch (enc) {
@@ -529,6 +487,7 @@ public class JweDecryptor {
             byte[] aad, int keyBits) throws GeneralSecurityException {
         validateKeyLength(cek, keyBits / 8, "AES-GCM");
         validateIvLength(iv, 12, "AES-GCM");
+        validateGcmTagLength(authTag);
 
         // GCM expects ciphertext + authTag concatenated
         byte[] ciphertextWithTag = new byte[ciphertext.length + authTag.length];
@@ -536,7 +495,7 @@ public class JweDecryptor {
         System.arraycopy(authTag, 0, ciphertextWithTag, ciphertext.length, authTag.length);
 
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        GCMParameterSpec gcmSpec = new GCMParameterSpec(128, iv);
+        GCMParameterSpec gcmSpec = new GCMParameterSpec(GCM_TAG_LENGTH * 8, iv);
         cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(cek, "AES"), gcmSpec);
         cipher.updateAAD(aad);
         return cipher.doFinal(ciphertextWithTag);
@@ -656,8 +615,22 @@ public class JweDecryptor {
     }
 
     /**
+     * Requires the 128 bit tag of RFC 7518 section 5.3. Ciphertext and tag are joined before the decryption, so
+     * without this check a token whose first tag octets were moved to the ciphertext would decrypt as well.
+     */
+    private static void validateGcmTagLength(byte[] authTag) {
+        if (authTag.length != GCM_TAG_LENGTH) {
+            throw new TokenValidationException(
+                    SecurityEventCounter.EventType.JWE_DECRYPTION_FAILED,
+                    "AES-GCM: expected authentication tag length %d bytes but got %d"
+                            .formatted(GCM_TAG_LENGTH, authTag.length));
+        }
+    }
+
+    /**
      * Parses an EC public key from the {@code epk} JWK by delegating to
-     * {@link JwkKeyHandler#parseEcKey(JwkKey)}.
+     * {@link JwkKeyHandler#parseEcKey(JwkKey)}, which also refuses a coordinate that does not fit
+     * the curve and a point off the curve, before any key agreement (invalid curve attack).
      * <p>
      * The key parser's message can embed the attacker-controlled {@code crv} (for an unsupported
      * curve), so it is sanitized and length-bounded before it enters the exception message that

@@ -20,6 +20,7 @@ import de.cuioss.sheriff.token.commons.events.SecurityEventCounter;
 import de.cuioss.sheriff.token.validation.JWTValidationLogMessages;
 import de.cuioss.sheriff.token.validation.exception.TokenValidationException;
 import de.cuioss.sheriff.token.validation.jwks.JwksLoader;
+import de.cuioss.sheriff.token.validation.jwks.key.KeyInfo;
 import de.cuioss.sheriff.token.validation.pipeline.DecodedJwt;
 import de.cuioss.sheriff.token.validation.pipeline.SignatureTemplateManager;
 import de.cuioss.sheriff.token.validation.pipeline.SignatureVerificationUtil;
@@ -114,14 +115,10 @@ public class TokenSignatureValidator {
      * </ul>
      *
      * @param decodedJwt the decoded JWT Token to validate
-     * @return the fully specified name of the algorithm the signature was verified with: the {@code alg}
-     *         of the token header, except for {@code EdDSA}, which names two algorithms (RFC 8037) and is
-     *         returned as the curve of the verifying key, {@code Ed25519} or {@code Ed448} (the names of
-     *         RFC 9864)
+     * @return the algorithm and the key the signature was verified with
      * @throws TokenValidationException if the signature is invalid
      */
-    @SuppressWarnings("java:S3655") // owolff: False Positive: isPresent is checked before calling get()
-    public String validateSignature(DecodedJwt decodedJwt) {
+    public VerifiedSignature validateSignature(DecodedJwt decodedJwt) {
         LOGGER.debug("Validating validation signature");
 
         // Get the kid from the validation header - precondition: already validated by TokenHeaderValidator.
@@ -139,25 +136,16 @@ public class TokenSignatureValidator {
         // Signature validation is performed in verifySignature method
 
         // Get the key from the JwksLoader
-        var keyInfo = jwksLoader.getKeyInfo(kid);
-        if (keyInfo.isEmpty()) {
-            LOGGER.warn(JWTValidationLogMessages.WARN.KEY_NOT_FOUND, sanitize(kid));
-            securityEventCounter.increment(SecurityEventCounter.EventType.KEY_NOT_FOUND);
-            throw new TokenValidationException(
-                    SecurityEventCounter.EventType.KEY_NOT_FOUND,
-                    "Key not found for key ID: %s. Please verify the key exists in the JWKS endpoint or configuration."
-                            .formatted(sanitize(kid))
-            );
-        }
+        KeyInfo keyInfo = jwksLoader.getKeyInfo(kid).orElseThrow(() -> keyNotFound(kid));
 
         // Verify that the key's algorithm matches the validation's algorithm
-        if (!isAlgorithmCompatible(algorithm, keyInfo.get().algorithm())) {
+        if (!isAlgorithmCompatible(algorithm, keyInfo)) {
             LOGGER.warn(JWTValidationLogMessages.WARN.UNSUPPORTED_ALGORITHM, sanitize(algorithm));
             securityEventCounter.increment(SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM);
             throw new TokenValidationException(
                     SecurityEventCounter.EventType.UNSUPPORTED_ALGORITHM,
                     "Algorithm not compatible with key: %s is not compatible with %s"
-                            .formatted(sanitize(algorithm), sanitize(keyInfo.get().algorithm()))
+                            .formatted(sanitize(algorithm), sanitize(keyInfo.algorithm()))
             );
         }
 
@@ -167,8 +155,45 @@ public class TokenSignatureValidator {
         // TokenValidationException themselves. Everything else it can fail with is a checked
         // exception translated inside verifySignature.
         LOGGER.debug("All checks passed, verifying signature");
-        verifySignature(decodedJwt, keyInfo.get().key(), algorithm);
-        return fullySpecifiedAlgorithm(algorithm, keyInfo.get().key());
+        verifySignature(decodedJwt, keyInfo.key(), algorithm);
+        return new VerifiedSignature(fullySpecifiedAlgorithm(algorithm, keyInfo.key()), keyInfo);
+    }
+
+    /**
+     * Tells whether the key that verified a token earlier is still the key its id names: active, or retired
+     * within the grace period. Never starts a fetch.
+     *
+     * @param signingKey the key that verified the signature
+     * @return {@code true} for the same key, {@code false} when the id names another key now
+     * @throws TokenValidationException with {@code KEY_NOT_FOUND} when the id names no key any more
+     */
+    public boolean isSigningKeyActive(KeyInfo signingKey) {
+        return jwksLoader.getLoadedKeyInfo(signingKey.keyId())
+                .orElseThrow(() -> keyNotFound(signingKey.keyId()))
+                .equals(signingKey);
+    }
+
+    private TokenValidationException keyNotFound(String kid) {
+        LOGGER.warn(JWTValidationLogMessages.WARN.KEY_NOT_FOUND, sanitize(kid));
+        securityEventCounter.increment(SecurityEventCounter.EventType.KEY_NOT_FOUND);
+        return new TokenValidationException(
+                SecurityEventCounter.EventType.KEY_NOT_FOUND,
+                "Key not found for key ID: %s. Please verify the key exists in the JWKS endpoint or configuration."
+                        .formatted(sanitize(kid))
+        );
+    }
+
+    /**
+     * A signature that passed.
+     *
+     * @param algorithm the fully specified name of the algorithm the signature was verified with: the
+     *                  {@code alg} of the token header, except for {@code EdDSA}, which names two algorithms
+     *                  (RFC 8037) and is given as the curve of the verifying key, {@code Ed25519} or
+     *                  {@code Ed448} (the names of RFC 9864)
+     * @param key       the key that verified the signature
+     * @since 1.0
+     */
+    public record VerifiedSignature(String algorithm, KeyInfo key) {
     }
 
     /**
@@ -289,27 +314,20 @@ public class TokenSignatureValidator {
      * <p>
      * Compatibility rules:
      * <ul>
-     *   <li><strong>RSA family (RS* and PS*):</strong> The {@code alg} member of a JWK is advisory
-     *       (RFC 7517, Section 4.4); the RSA key material can verify any RS* or PS* signature.
-     *       Therefore any RSA-family token algorithm is accepted for an RSA-family key.</li>
-     *   <li><strong>EC (ES*):</strong> The curve binds the key to exactly one ES variant
-     *       (P-256 → ES256, P-384 → ES384, P-521 → ES512), so an exact match is required.</li>
-     *   <li><strong>EdDSA:</strong> Single identifier, exact match.</li>
-     *   <li><strong>Anything else:</strong> Exact match.</li>
+     *   <li><strong>RSA key whose JWK names no {@code alg}:</strong> RS256 is an assumption of
+     *       {@code KeyProcessor}; the key accepts any RS* or PS* algorithm.</li>
+     *   <li><strong>Every other key:</strong> Exact match. A JWK that names its {@code alg} says what the key
+     *       is for (RFC 7517, Section 4.4), and a key is used with one algorithm (RFC 8725, Section 3.1). The
+     *       curve binds an EC key without {@code alg} to one ES variant.</li>
      * </ul>
      *
      * @param tokenAlgorithm the JWA algorithm from the validation header
-     * @param keyAlgorithm   the JWA algorithm associated with the key
+     * @param key            the key and the JWA algorithm associated with it
      * @return true if the algorithms are compatible, false otherwise
      */
-    private boolean isAlgorithmCompatible(String tokenAlgorithm, String keyAlgorithm) {
-        if (tokenAlgorithm == null || keyAlgorithm == null) {
-            return false;
-        }
-        if (RSA_FAMILY_ALGORITHMS.contains(keyAlgorithm)) {
-            return RSA_FAMILY_ALGORITHMS.contains(tokenAlgorithm);
-        }
-        // EC (curve-bound), EdDSA, and all other algorithms require an exact match
-        return tokenAlgorithm.equals(keyAlgorithm);
+    private static boolean isAlgorithmCompatible(String tokenAlgorithm, KeyInfo key) {
+        return key.algorithmDefaulted()
+                ? RSA_FAMILY_ALGORITHMS.contains(tokenAlgorithm)
+                : tokenAlgorithm.equals(key.algorithm());
     }
 }

@@ -234,7 +234,7 @@ public class IdTokenValidationPipeline {
         // 5. Validate signature
         String signatureAlgorithm = ValidatorLookup
                 .getOrThrow(signatureValidators, issuerConfig.getIssuerIdentifier(), "signature validator")
-                .validateSignature(decodedJwt);
+                .validateSignature(decodedJwt).algorithm();
 
         return new VerifiedJwt(decodedJwt, issuerConfig, signatureAlgorithm);
     }

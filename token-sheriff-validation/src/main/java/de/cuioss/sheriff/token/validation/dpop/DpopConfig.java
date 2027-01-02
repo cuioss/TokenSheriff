@@ -36,17 +36,16 @@ import lombok.ToString;
  *       (default: 10000). It is not a maximum: a jti still inside its TTL window is never evicted,
  *       so the cache can exceed the cap by at most the number of jtis that arrive within one TTL
  *       window (arrival rate x TTL); those entries are reclaimed once their window has closed.</li>
- *   <li>{@code nonceCacheTtlSeconds} - TTL for jti replay entries (default: 360s). A value at or
- *       below zero, or above 86400, is rejected by {@code build()} with an
- *       {@link IllegalArgumentException}. A positive value below {@code proofMaxAgeSeconds + 60} is
- *       raised to that floor. The floor adds the fixed {@link #DEFAULT_CLOCK_SKEW_SECONDS} (60), not
- *       the issuer's own clock skew, so a jti stays cached for as long as its proof can remain
- *       acceptable only for an issuer whose clock skew is at most 60 seconds, and then only to
- *       whole-second granularity: a proof's age is counted in whole seconds while the entry expires at
- *       millisecond resolution, so at the full 60-second skew a jti first accepted at the earliest
- *       instant its proof is acceptable can lapse up to just under one second before that proof stops
- *       being acceptable.</li>
+ *   <li>{@code nonceCacheTtlSeconds} - Least time a jti stays in the replay cache (default: 360s). A value
+ *       at or below zero, or above 86400, is rejected by {@code build()} with an
+ *       {@link IllegalArgumentException}. A jti is kept longer when its proof stays acceptable longer: the
+ *       {@code TokenValidator} keeps it for at least {@code proofMaxAgeSeconds} plus the clock skew of the
+ *       issuer plus one second.</li>
  * </ul>
+ * <p>
+ * The replay cache belongs to one {@code TokenValidator} and is held in memory. A proof that one node has
+ * accepted is accepted once more by every other node, and by the same node after a restart, for as long as
+ * the proof is fresh. A short {@code proofMaxAgeSeconds} limits that time.
  *
  * @since 1.0
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc9449">RFC 9449 - OAuth 2.0 Demonstrating Proof of Possession (DPoP)</a>
@@ -62,23 +61,8 @@ public class DpopConfig {
     /** Default soft cap on the number of jti entries in the replay cache. */
     public static final int DEFAULT_NONCE_CACHE_SIZE = 10_000;
 
-    /**
-     * Default TTL in seconds for jti replay cache entries. Set to
-     * {@code DEFAULT_PROOF_MAX_AGE_SECONDS + DEFAULT_CLOCK_SKEW_SECONDS} so the default configuration
-     * already satisfies the replay-window invariant (M3) without derivation, for an issuer clock skew of
-     * at most {@code DEFAULT_CLOCK_SKEW_SECONDS} and up to the sub-second whole-second edge described on
-     * the class.
-     */
+    /** Default least time in seconds a jti stays in the replay cache. */
     public static final long DEFAULT_NONCE_CACHE_TTL_SECONDS = 360;
-
-    /**
-     * Clock-skew allowance in seconds used to size the replay window (M3). Mirrors the default DPoP
-     * proof {@code iat} freshness tolerance ({@code IssuerConfig.DEFAULT_CLOCK_SKEW_SECONDS}): a proof
-     * is acceptable while its age lies in {@code [-clockSkew, proofMaxAge]}, so its jti must stay
-     * cached for at least {@code proofMaxAge + clockSkew} to prevent replay across that window, up to the
-     * sub-second whole-second edge at its end described on the class.
-     */
-    public static final long DEFAULT_CLOCK_SKEW_SECONDS = 60;
 
     /**
      * Whether DPoP validation is required for this issuer.
@@ -108,8 +92,8 @@ public class DpopConfig {
     int nonceCacheSize;
 
     /**
-     * Time-to-live in seconds for jti entries in the replay cache.
-     * After this period, a previously seen jti can be reused.
+     * Least time in seconds a jti stays in the replay cache. It stays longer while its proof can still be
+     * accepted; see the class description.
      */
     long nonceCacheTtlSeconds;
 
@@ -173,9 +157,9 @@ public class DpopConfig {
         }
 
         /**
-         * Sets the TTL for jti replay cache entries.
+         * Sets the least time a jti stays in the replay cache.
          *
-         * @param nonceCacheTtlSeconds TTL in seconds
+         * @param nonceCacheTtlSeconds time in seconds
          * @return this builder instance
          */
         public DpopConfigBuilder nonceCacheTtlSeconds(long nonceCacheTtlSeconds) {
@@ -205,16 +189,7 @@ public class DpopConfig {
             if (nonceCacheTtlSeconds > 86400) {
                 throw new IllegalArgumentException("nonceCacheTtlSeconds must not exceed 86400 (24 hours), got: " + nonceCacheTtlSeconds);
             }
-            // Enforce the replay-window invariant (M3): the jti replay cache must live at least as long
-            // as a proof can remain acceptable — the freshness window is proofMaxAge + clock skew. If the
-            // configured TTL is shorter, a jti could expire while the same proof is still fresh, opening a
-            // replay window. Derive the effective TTL up to that minimum so the window is closed for an
-            // issuer clock skew of at most DEFAULT_CLOCK_SKEW_SECONDS, to within a residual of less than
-            // one second at its end: a proof's age counts whole seconds, the cache entry expires in
-            // milliseconds.
-            long minReplayTtlSeconds = proofMaxAgeSeconds + DEFAULT_CLOCK_SKEW_SECONDS;
-            long effectiveNonceCacheTtlSeconds = Math.max(nonceCacheTtlSeconds, minReplayTtlSeconds);
-            return new DpopConfig(required, proofMaxAgeSeconds, nonceCacheSize, effectiveNonceCacheTtlSeconds);
+            return new DpopConfig(required, proofMaxAgeSeconds, nonceCacheSize, nonceCacheTtlSeconds);
         }
     }
 }
