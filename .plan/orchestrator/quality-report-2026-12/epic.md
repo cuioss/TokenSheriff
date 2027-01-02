@@ -38,10 +38,10 @@ Rules of the epic, set by the operator on 2026-12-25:
 
 ## Queue annotations
 
-- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped; PLAN-15 runs, the other five are staged. A plan is one
+- 15 plans, all on the `runbook` lane. PLAN-01, 02, 04, 05, 06, 07, 09, 11 and 12 have shipped; PLAN-14 and PLAN-15 run, the other four are staged. A plan is one
   pull request for one topic of one artifact, and numbers its deliverables through all parts.
 - The five staged specs were read again on 2027-01-02 at `947c391b` where a cited file had changed. The section "Re-Grounding Notes" of a spec counts before its deliverables.
-- Order: PLAN-14 and PLAN-08 are free to start. PLAN-13 waits for PLAN-15 and shares 16 files with PLAN-10. PLAN-03 names whole source
+- Order: PLAN-08 is free to start. PLAN-13 waits for PLAN-15 and shares 16 files with PLAN-10. PLAN-03 names whole source
   trees and is emitted beside another plan only on the operator's word. PLAN-10 is held (Watches).
 - Size. Files per plan, estimated: PLAN-03 89, PLAN-08 70, PLAN-10 86, PLAN-13 52, PLAN-14 10. PLAN-06 (estimated 67) took 79, PLAN-09
   (estimated 81) took 91. Every spec tells its run to stop at a deliverable boundary before 100 files.
