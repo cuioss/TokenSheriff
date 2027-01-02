@@ -37,9 +37,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>
  * Surefire runs the unit tests of a module in two reused JVMs: the default execution excludes the
  * JUnit tag {@value #GROUP_TAG}, the execution {@code quarkus-boot-test} selects only that tag. A
- * test class boots Quarkus when it is annotated {@code @QuarkusTest} or declares a
- * {@code QuarkusExtensionTest} or {@code QuarkusDevModeTest} field. Such a class must carry the tag, and no other class may, so
- * that a plain class never shares a JVM with a Quarkus application.
+ * test class boots Quarkus when it is annotated {@code @QuarkusTest}, declares a
+ * {@code QuarkusExtensionTest} or {@code QuarkusDevModeTest} field, or builds an application through
+ * {@code QuarkusBootstrap.builder()}. Such a class must carry the tag, and no other class may, so that a plain
+ * class never shares a JVM with a Quarkus application.
  * <p>
  * The guard reads the Java test sources of every module directory next to this module that has a
  * {@code src/test/java} tree. A module added later is therefore covered without editing this class.
@@ -60,6 +61,8 @@ class SurefireForkGroupGuardTest {
 
     private static final Pattern EXTENSION_TEST_FIELD = Pattern
             .compile("\\bQuarkus(?:Extension|DevMode)Test\\s+\\w+\\s*[=;]");
+
+    private static final Pattern BOOTSTRAP_CALL = Pattern.compile("\\bQuarkusBootstrap\\s*\\.\\s*builder\\s*\\(");
 
     private static final Pattern TAG_ANNOTATION = Pattern
             .compile("@Tag\\s*\\(\\s*(?:value\\s*=\\s*)?\"([^\"]*)\"\\s*\\)");
@@ -215,6 +218,21 @@ class SurefireForkGroupGuardTest {
         }
 
         @Test
+        @DisplayName("Should reject an untagged class that builds an application itself")
+        void shouldRejectUntaggedBootstrapCall() {
+            ForkGroup forkGroup = classify("""
+                    class SampleTest {
+                        void build() {
+                            QuarkusBootstrap.builder().build();
+                        }
+                    }
+                    """);
+
+            assertAll(() -> assertTrue(forkGroup.bootsQuarkus(), "QuarkusBootstrap.builder() boots Quarkus"),
+                    () -> assertTrue(forkGroup.inWrongFork(), "An untagged booting class is in the wrong fork"));
+        }
+
+        @Test
         @DisplayName("Should reject a booting class whose tag sits on a member only")
         void shouldRejectTagBelowClassLevel() {
             ForkGroup forkGroup = classify("""
@@ -314,7 +332,8 @@ class SurefireForkGroupGuardTest {
         int headerEnd = typeDeclaration.find() ? typeDeclaration.start() : code.length();
 
         boolean bootsQuarkus = QUARKUS_TEST_ANNOTATION.matcher(code).region(0, headerEnd).find()
-                || EXTENSION_TEST_FIELD.matcher(code).find();
+                || EXTENSION_TEST_FIELD.matcher(code).find()
+                || BOOTSTRAP_CALL.matcher(code).find();
         boolean taggedOnClass = false;
         boolean taggedAnywhere = false;
         Matcher tag = TAG_ANNOTATION.matcher(code);

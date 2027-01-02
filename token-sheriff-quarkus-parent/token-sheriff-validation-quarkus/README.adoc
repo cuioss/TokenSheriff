@@ -289,6 +289,12 @@ xref:../../doc/adr/0026-Orphaned_or_unresolvable_extension_configuration_fails_s
 * Requires Quarkus 4.x; configuration through SmallRye Config, metrics through Micrometer, health checks
   through SmallRye Health.
 * The exception mappers (`application/problem+json` rendering) and the access-log filter are registered for RESTEasy Classic (`quarkus-resteasy`) only. Applications on Quarkus REST (RESTEasy Reactive) do not get the `application/problem+json` mapping or the access-log filter automatically.
+* An application without a REST stack gets the JAX-RS API (`jakarta.ws.rs-api`) from this extension, and no
+  implementation of it. It starts, and `TokenValidator` and the health checks work. The access-log
+  filter and the exception mappers have no effect there. `@BearerAuth` still runs the method for a valid token only,
+  but the HTTP answer of a refusal is built by a JAX-RS implementation: without one a refused call ends in an
+  exception, a server error in place of the `401`, and `BearerTokenResult.createErrorResponse()` fails the same way.
+  Such an application injects `TokenValidator` and answers a refusal itself.
 * Native image: reflection and run-time initialization are configured automatically; see xref:../doc/configuration/native-image-configuration.adoc[Native Image Configuration].
 
 == Related Documentation

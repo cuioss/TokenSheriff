@@ -696,6 +696,8 @@ token-sheriff-validation),
 `TokenSheriffProcessorBuildStepTest`, `TokenValidatorEagerStartupTest`,
 `CustomRuleAndMapperWiringBootTest` (a rule, a claim mapper and the expected token type reach the validator of
 the booted application), `ParserAndCacheSettingsBootTest` (the parser limits and the cache setting do),
+`NoRestStackBootTest` (an application whose only dependency is the runtime artifact starts, validates a token and
+runs a `@BearerAuth` method for a valid token only, `VALIDATION-11.3`; `NoRestStackApplication` is that application),
 `TokenSheriffDevUIDevModeTest` (boots in development mode, the only mode in which the Dev UI build steps run);
 `BootTestTokens` is the fixture that signs the tokens of the boot tests
 |===
